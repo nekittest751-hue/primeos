@@ -1,137 +1,117 @@
 (()=>{
-/* ═══ УТИЛИТЫ ═══ */
+/* ═══ SUPER CODE IDE r2 · полноценная IDE ═══ */
 const row=(...c)=>{const d=el('div',{className:'row'});d.style.paddingTop='10px';d.append(...c);return d};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alert('Нет места: '+e.message)}};
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const json=v=>JSON.stringify(v).replace(/</g,'\\u003c');
 
-/* ═══ SUPER CODE IDE ═══ */
+/* ═══ ШАБЛОНЫ ПРОЕКТОВ ═══ */
 const TEMPLATES={
-  'Пустой':{html:'<h1>Привет!</h1>',py:'',css:'',js:''},
-  'Калькулятор':{
-    html:'<h2>Калькулятор</h2>\n<input id="a" type="number" value="5">\n<input id="b" type="number" value="7">\n<div id="r"></div>\n<button onclick="calc()">Посчитать</button>',
-    py:'def add(a,b): return a+b\ndef mul(a,b): return a*b\nprint("Python готов")',
-    js:'async function calc(){\n  const a=+document.getElementById("a").value;\n  const b=+document.getElementById("b").value;\n  const sum=await py("add",a,b);\n  const prod=await py("mul",a,b);\n  document.getElementById("r").innerHTML=`Сумма: <b>${sum}</b><br>Произведение: <b>${prod}</b>`;\n}',
-    css:'body{font-family:system-ui;padding:20px}\nbutton{padding:8px 16px;border-radius:8px;background:#7c5cff;color:#fff;border:0}'
-  },
-  'График':{
-    html:'<h2>График функции</h2>\n<canvas id="c" width="400" height="300"></canvas>\n<button onclick="draw()">Нарисовать x²</button>',
-    py:'def f(x): return x*x\nprint("Функция загружена")',
-    js:'async function draw(){\n  const c=document.getElementById("c"),x=c.getContext("2d");\n  x.clearRect(0,0,400,300);x.strokeStyle="#7c5cff";x.lineWidth=2;x.beginPath();\n  for(let i=-10;i<=10;i+=0.5){\n    const y=await py("f",i);\n    const px=(i+10)*20,py2=300-y*3;\n    i===-10?x.moveTo(px,py2):x.lineTo(px,py2);\n  }\n  x.stroke();\n}',
-    css:'canvas{border:1px solid #333;border-radius:8px;background:#0a0f0d}'
-  }
+  'Пустой HTML':{files:{'index.html':'<!DOCTYPE html>\n<html>\n<head>\n  <meta charset="utf-8">\n  <title>Мой проект</title>\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <h1>Привет!</h1>\n  <script src="app.js"></script>\n</body>\n</html>','style.css':'body {\n  font-family: system-ui;\n  background: #0d1210;\n  color: #e8f3ea;\n  padding: 20px;\n}\nh1 { color: #8fd694; }','app.js':'console.log("Приложение запущено");','readme.txt':'Описание проекта\n================\n\nЗдесь описание.'},mainFile:'index.html'},
+  'Калькулятор Python':{files:{'index.html':'<h2>Калькулятор</h2>\n<input id="a" type="number" value="5">\n<input id="b" type="number" value="7">\n<div id="ops">\n  <button onclick="calc(\'add\')">+</button>\n  <button onclick="calc(\'mul\')">*</button>\n  <button onclick="calc(\'pow\')">^</button>\n</div>\n<p id="r" style="font-size:20px;color:#8fd694"></p>','main.py':'def add(a,b): return a+b\ndef mul(a,b): return a*b\ndef pow_(a,b): return a**b\nprint("Python готов")','app.js':'async function calc(op) {\n  const a=+document.getElementById("a").value;\n  const b=+document.getElementById("b").value;\n  const r=await py(op==="pow"?"pow_":op,a,b);\n  document.getElementById("r").textContent="Результат: "+r;\n}','style.css':'body{font-family:system-ui;padding:20px;background:#0d1210;color:#e8f3ea}\ninput{padding:8px;margin:4px;background:#0a0f0d;color:#fff;border:1px solid #2c4436;border-radius:6px}\nbutton{padding:8px 16px;margin:4px;background:#2c5a3c;color:#fff;border:0;border-radius:6px;cursor:pointer}'},mainFile:'index.html'},
+  'Текстовый файл':{files:{'readme.txt':'# Мой документ\n\nНачните писать здесь...\n\n## Раздел 1\n\nТекст раздела.\n\n## Раздел 2\n\nЕщё текст.'},mainFile:'readme.txt'},
+  'JSON конфиг':{files:{'config.json':'{\n  "name": "my-app",\n  "version": "1.0.0",\n  "author": "prime"\n}','readme.txt':'Конфигурация приложения'},mainFile:'config.json'},
+  'Markdown':{files:{'doc.md':'# Документ\n\n## Введение\n\nТекст введения.\n\n## Заключение\n\nТекст заключения.'},mainFile:'doc.md'}
 };
 
-async function makeBackup(){
-  const data={format:'primeos-backup',v:2,ts:Date.now(),ls:{},meta:[],vfs:[]};
-  Object.keys(localStorage).filter(k=>k.startsWith('prime')).forEach(k=>data.ls[k]=localStorage.getItem(k));
-  try{
-    await vfs.open();
-    for(const k of await vfs.keys('meta'))data.meta.push([k,await vfs.get('meta',k)]);
-    for(const k of await vfs.keys('vfs')){
-      const r=await vfs.get('vfs',k);
-      if(r&&r.blob)data.vfs.push([k,{...r,blob:await blobToData(r.blob)}]);
-    }
-  }catch(e){logs.push('Бэкап дисков: '+e.message)}
-  const total=new Blob([JSON.stringify(data)]).size;
-  const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
-  const fn='primeos-backup-'+new Date().toISOString().slice(0,10)+'-'+Math.round(total/1024)+'kb.json';
-  el('a',{href:u,download:fn}).click();
-  setTimeout(()=>URL.revokeObjectURL(u),1000);
-  return total;
-}
+/* ═══ МЕНЕДЖЕР ПРОЕКТОВ ═══ */
+let allProjects=ld('primeide_v2',{});
+let curProject=null,curFile=null,openTabs=[],tabHistory=[];
 
-async function restoreBackup(file,onProgress){
-  const text=await file.text();
-  const data=JSON.parse(text);
-  if(data.format!=='primeos-backup')throw Error('Это не бэкап PrimeOS');
-  const lsSize=new Blob([text]).size;
-  onProgress&&onProgress('LS: '+(lsSize/1024).toFixed(1)+' КБ · '+(data.vfs?.length||0)+' файлов на дисках');
-  if(!confirm('Заменить текущие данные PrimeOS данными из бэкапа?\n\nПриложения, файлы, настройки, заметки, рисунки и диски будут перезаписаны.'))return false;
-  const mine=()=>Object.keys(localStorage).filter(k=>k.startsWith('prime'));
-  const old=mine().map(k=>[k,localStorage.getItem(k)]);
-  const put=list=>{mine().forEach(k=>localStorage.removeItem(k));list.forEach(([k,v])=>localStorage.setItem(k,v))};
-  try{put(Object.entries(data.ls||{}).filter(([k])=>k.startsWith('prime')))}
-  catch(e){put(old);throw e}
-  if(data.vfs?.length||data.meta?.length){
-    await vfs.open();
-    for(const [k,v] of (data.meta||[]))await vfs.put('meta',k,v);
-    for(const [k,r] of (data.vfs||[])){
-      if(r.blob){
-        const resp=await fetch(r.blob);
-        await vfs.put('vfs',k,{...r,blob:await resp.blob()});
-      }
-    }
-  }
-  return true;
-}
-
-function backup(){
-  const a=win('Бэкап и восстановление','💾'),info=el('div',{className:'glinfo',style:'white-space:pre-wrap'});
-  const file=el('input',{type:'file',accept:'.json',hidden:true});
-  const stats=el('div',{style:'font:11px monospace;opacity:.6;margin-top:6px'});
-  const refreshStats=async()=>{
-    const ls=Object.keys(localStorage).filter(k=>k.startsWith('prime')).reduce((n,k)=>n+(localStorage.getItem(k)?.length||0),0);
-    let vfsSize=0,vfsCount=0;
-    try{await vfs.open();const keys=await vfs.keys('vfs');vfsCount=keys.length;for(const k of keys){const r=await vfs.get('vfs',k);if(r)vfsSize+=r.size||0}}catch(e){}
-    stats.textContent=`localStorage: ${(ls/1024).toFixed(1)} КБ · Диски: ${vfsCount} файлов, ${(vfsSize/1024).toFixed(1)} КБ`;
+function newProject(name,template){
+  const tpl=TEMPLATES[template]||TEMPLATES['Пустой HTML'];
+  allProjects[name]={
+    name,
+    files:JSON.parse(JSON.stringify(tpl.files)),
+    mainFile:tpl.mainFile||'index.html',
+    created:Date.now(),
+    modified:Date.now()
   };
-  file.onchange=async()=>{
-    if(!file.files[0])return;
-    info.textContent='⏳ Чтение бэкапа…';
-    try{
-      const ok=await restoreBackup(file.files[0],m=>info.textContent='⏳ '+m);
-      if(ok){info.textContent='✅ Восстановлено. Перезагрузка…';setTimeout(()=>location.reload(),800)}
-    }catch(e){info.textContent='❌ Ошибка: '+e.message}
-  };
-  info.textContent='Приложения, файлы, настройки, заметки, рисунки и диски.\n\n';
-  a.body.append(info,stats,row(
-    bt('⬇️ Сохранить бэкап',async()=>{
-      info.textContent='⏳ Создание бэкапа…';
-      try{
-        const sz=await makeBackup();
-        info.textContent='✅ Сохранено: '+(sz/1024).toFixed(1)+' КБ';
-      }catch(e){info.textContent='❌ '+e.message}
-    }),
-    bt('⬆️ Восстановить',()=>file.click())
-  ),file);
-  refreshStats();
+  save('primeide_v2',allProjects);
+  return name;
+}
+function deleteProject(name){
+  if(!confirm('Удалить проект "'+name+'" безвозвратно?'))return;
+  delete allProjects[name];
+  if(curProject===name){curProject=null;curFile=null;openTabs=[]}
+  save('primeide_v2',allProjects);
+}
+function renameProject(oldName,newName){
+  if(!newName||newName===oldName)return;
+  if(allProjects[newName]){alert('Проект с таким именем уже существует');return}
+  allProjects[newName]={...allProjects[oldName],name:newName,modified:Date.now()};
+  delete allProjects[oldName];
+  if(curProject===oldName)curProject=newName;
+  save('primeide_v2',allProjects);
+}
+function getFileType(name){
+  const ext=name.split('.').pop().toLowerCase();
+  const map={html:'📄',htm:'📄',css:'🎨',js:'⚡',py:'🐍',json:'📋',md:'📝',txt:'📃',xml:'🔷',svg:'🖼️',sql:'🗃️',sh:'⚙️',yml:'⚙️',yaml:'⚙️'};
+  return map[ext]||'📄';
+}
+function isTextFile(name){
+  const ext=name.split('.').pop().toLowerCase();
+  return ['html','htm','css','js','py','json','md','txt','xml','svg','sql','sh','yml','yaml','log','ini','cfg','conf','env','gitignore','dockerfile','makefile'].includes(ext)||!ext;
 }
 
-/* Экспорт проекта в standalone HTML */
-function exportProject(project,name){
-  const html=build(project,true);
-  const blob=new Blob([html],{type:'text/html'});
-  const u=URL.createObjectURL(blob);
-  const a=el('a',{href:u,download:(name||'project')+'.html'});
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(u),1000);
-}
-
-/* Сборка HTML с опцией скрытия консоли */
-function build({html,py,css,js},opts={}){
+/* ═══ БИЛД-СИСТЕМА ═══ */
+function buildProject(project,opts={}){
   const hideConsole=opts.hideConsole||false;
-  const boot=`<style>
-${css||''}
-body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:#0d1210;color:#e8f3ea}
-#__out{position:fixed;left:8px;right:8px;bottom:8px;max-height:25vh;overflow:auto;margin:0;padding:8px 12px;background:#050616ee;color:#7dffc4;font:12px 'JetBrains Mono',monospace;border:1px solid #2c4436;border-radius:10px;z-index:9999;backdrop-filter:blur(8px);${hideConsole?'display:none':''}
-}
+  const files=project.files;
+  let html=files['index.html']||files['main.html']||'<html><body><h1>'+esc(project.name)+'</h1></body></html>';
+  
+  // Инлайним CSS
+  Object.keys(files).forEach(f=>{
+    if(f.endsWith('.css')&&files[f]){
+      const tag=`<link rel="stylesheet" href="${f}">`;
+      const tag2=`<link rel="stylesheet" href='./${f}'>`;
+      const tag3=`<link rel="stylesheet" href="./${f}">`;
+      html=html.split(tag).join(`<style>/* ${f} */\n${files[f]}\n</style>`);
+      html=html.split(tag2).join(`<style>/* ${f} */\n${files[f]}\n</style>`);
+      html=html.split(tag3).join(`<style>/* ${f} */\n${files[f]}\n</style>`);
+    }
+  });
+  
+  // Инлайним JS (кроме Pyodide)
+  Object.keys(files).forEach(f=>{
+    if(f.endsWith('.js')&&files[f]&&!f.includes('pyodide')){
+      const tag=`<script src="${f}"></script>`;
+      const tag2=`<script src="./${f}"></script>`;
+      html=html.split(tag).join(`<script>/* ${f} */\n${files[f]}\n<\/script>`);
+      html=html.split(tag2).join(`<script>/* ${f} */\n${files[f]}\n<\/script>`);
+    }
+  });
+  
+  // Если есть Python — оборачиваем в Pyodide
+  const py=files['main.py']||files['app.py']||files['script.py'];
+  if(py){
+    const pyLibs=[];
+    if(files['requirements.txt']){
+      files['requirements.txt'].split('\n').forEach(l=>{
+        l=l.trim();if(l&&!l.startsWith('#'))pyLibs.push(l);
+      });
+    }
+    const boot=`<style>body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:#0d1210;color:#e8f3ea}
+#__out{position:fixed;left:8px;right:8px;bottom:8px;max-height:25vh;overflow:auto;margin:0;padding:8px 12px;background:#050616ee;color:#7dffc4;font:12px 'JetBrains Mono',monospace;border:1px solid #2c4436;border-radius:10px;z-index:9999;backdrop-filter:blur(8px);${hideConsole?'display:none':''}}
 #__out.hidden{display:none}
 #__toggle{position:fixed;right:16px;bottom:16px;z-index:10000;background:#16211c;border:1px solid #3f6b4d;color:#8fd694;padding:6px 12px;border-radius:20px;font:11px system-ui;cursor:pointer}
 </style>
-<pre id="__out">${hideConsole?'':'Загрузка Python…'}</pre>
-<button id="__toggle" onclick="__out.classList.toggle('hidden');this.textContent=__out.classList.contains('hidden')?'Показать консоль':'Скрыть консоль'">${hideConsole?'Показать консоль':'Скрыть консоль'}</button>
+<pre id="__out">${hideConsole?'':'⏳ Загрузка Python…'}</pre>
+<button id="__toggle" onclick="document.getElementById('__out').classList.toggle('hidden');this.textContent=document.getElementById('__out').classList.contains('hidden')?'Показать консоль':'Скрыть консоль'">${hideConsole?'Показать консоль':'Скрыть консоль'}</button>
 <script>
 window.py=(()=>{
 const out=s=>{const el=document.getElementById('__out');if(el&&!el.classList.contains('hidden'))el.textContent+='\\n'+s};
 addEventListener('error',e=>out('⚠ '+e.message));
 addEventListener('unhandledrejection',e=>out('⚠ '+e.reason));
+const PYODIDE='https://cdn.jsdelivr.net/pyodide/v0.28.3/full/';
 const ready=(async()=>{
   out('⏳ Загрузка Python…');
-  await new Promise((ok,no)=>{const s=document.createElement('script');s.src='${PYODIDE}pyodide.js';s.onload=ok;s.onerror=()=>no('Нет доступа к Pyodide');document.head.append(s)});
-  const p=await loadPyodide({indexURL:'${PYODIDE}',stdout:out,stderr:out});
+  await new Promise((ok,no)=>{const s=document.createElement('script');s.src=PYODIDE+'pyodide.js';s.onload=ok;s.onerror=()=>no('Нет доступа к Pyodide');document.head.append(s)});
+  const p=await loadPyodide({indexURL:PYODIDE,stdout:out,stderr:out});
   out('🐍 Python '+p.runPython('import sys;sys.version.split()[0]')+' готов');
-  const code=${json(py||'')},libs=${json(cfg?.libs||[])};
-  if(libs.length){out('📦 Установка библиотек: '+libs.join(', '));await p.loadPackage('micropip');for(const l of libs)await p.pyimport('micropip').install(l)}
+  const code=${json(py)},libs=${json(pyLibs)};
+  if(libs.length){out('📦 Установка: '+libs.join(', '));await p.loadPackage('micropip');for(const l of libs)await p.pyimport('micropip').install(l)}
   if(code){await p.loadPackagesFromImports(code);await p.runPythonAsync(code)}
   return p;
 })();
@@ -143,192 +123,264 @@ return async(name,...args)=>{
   return r?.toJs?r.toJs({dict_converter:Object.fromEntries}):r;
 };
 })();
-<\/script>
-${js?'<script>'+js+'<\/script>':''}`;
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(name||'Project')+'</title></head><body>'+boot+html+'</body></html>';
+<\/script>`;
+    html=html.replace('</head>','<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(project.name)+'</title>'+boot+'</head>');
+    if(!/<\/head>/i.test(html))html='<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(project.name)+'</title>'+boot+'</head>'+html;
+  }else{
+    if(!/<meta charset/i.test(html))html=html.replace('<head>','<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(project.name)+'</title>');
+  }
+  return '<!DOCTYPE html>\n'+html;
 }
 
-function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-const json=v=>JSON.stringify(v).replace(/</g,'\\u003c');
+function exportProject(project,format){
+  if(format==='html'){
+    const html=buildProject(project);
+    const blob=new Blob([html],{type:'text/html'});
+    const u=URL.createObjectURL(blob);
+    el('a',{href:u,download:project.name+'.html'}).click();
+    setTimeout(()=>URL.revokeObjectURL(u),1000);
+    return 'HTML';
+  }
+  if(format==='json'){
+    const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});
+    const u=URL.createObjectURL(blob);
+    el('a',{href:u,download:project.name+'.json'}).click();
+    setTimeout(()=>URL.revokeObjectURL(u),1000);
+    return 'JSON';
+  }
+  if(format==='zip'){
+    // Простой "zip" — скачиваем все файлы по отдельности
+    let i=0;
+    Object.keys(project.files).forEach(f=>{
+      setTimeout(()=>{
+        const blob=new Blob([project.files[f]],{type:'text/plain'});
+        const u=URL.createObjectURL(blob);
+        el('a',{href:u,download:f}).click();
+        setTimeout(()=>URL.revokeObjectURL(u),1000);
+      },i*300);
+      i++;
+    });
+    return 'Файлы ('+i+')';
+  }
+}
 
+function importProject(file){
+  return new Promise((ok,no)=>{
+    const r=new FileReader();
+    r.onload=async()=>{
+      try{
+        const text=r.result;
+        if(file.name.endsWith('.json')){
+          const data=JSON.parse(text);
+          const name=prompt('Имя проекта',data.name||'Импорт')?.trim();
+          if(!name)return no(Error('Отмена'));
+          if(allProjects[name]){if(!confirm('Перезаписать существующий проект?'))return no()}
+          allProjects[name]={name,files:data.files||{},mainFile:data.mainFile||Object.keys(data.files||{})[0]||'index.html',created:Date.now(),modified:Date.now()};
+          save('primeide_v2',allProjects);
+          ok(name);
+        }else if(file.name.endsWith('.html')){
+          const name=prompt('Имя проекта',file.name.replace(/\.html?$/i,''))?.trim();
+          if(!name)return no();
+          allProjects[name]={name,files:{'index.html':text},mainFile:'index.html',created:Date.now(),modified:Date.now()};
+          save('primeide_v2',allProjects);
+          ok(name);
+        }else{
+          no(Error('Неподдерживаемый формат: '+file.name));
+        }
+      }catch(e){no(e)}
+    };
+    r.onerror=()=>no(Error('Ошибка чтения'));
+    r.readAsText(file);
+  });
+}
+
+/* ═══ ГЛАВНОЕ ОКНО IDE ═══ */
 function superCode(){
-  const a=win('Super Code IDE','💻');
+  const a=win('Super Code IDE','🛠️');
   const open=()=>{
     a.body.replaceChildren();
     if(!load('primepy',false)){
-      a.body.append(el('div',{className:'glinfo',textContent:'Super Code требует Python.'}),row(bt('⬇️ Скачать Python',()=>terminal('install python')),bt('Проверить снова',open)));
+      a.body.append(el('div',{className:'glinfo',textContent:'IDE требует Python для Python-проектов (HTML/JS/CSS работают без него).'}),
+        row(bt('⬇️ Установить Python',()=>terminal('install python')),bt('Продолжить без Python',open)));
       return;
     }
-    let all=ld('primeide',{'Проект 1':{...TEMPLATES['Калькулятор'],name:'Проект 1'}}),name=Object.keys(all)[0],lang='html',showConsole=true,showPreview=true;
-    const list=el('select',{style:'flex:1;min-width:0'}),code=el('textarea',{spellcheck:false,wrap:'off',style:'flex:1;font:13px "JetBrains Mono",monospace;min-height:200px'}),tabs=el('div',{className:'chips'});
-    const preview=el('iframe',{style:'flex:1;min-height:200px;border:1px solid #223629;border-radius:10px;background:#fff'});
-    const splitter=el('div',{style:'height:6px;background:#223629;cursor:row-resize;border-radius:3px'});
-    const keep=()=>save('primeide',all);
-    const draw=()=>{
-      list.replaceChildren(...Object.keys(all).map(k=>new Option(k,k)));list.value=name;
-      code.value=all[name][lang]||'';
-      tabs.replaceChildren(...[['html','📄 HTML'],['css','🎨 CSS'],['js','⚡ JS'],['py','🐍 Python']].map(([k,t])=>el('button',{className:'chip'+(k===lang?' on':''),textContent:t,onclick:()=>{lang=k;draw()}})));
+    
+    /* ── Макет IDE ── */
+    const ide=el('div',{style:'display:flex;flex-direction:column;flex:1;min-height:0'});
+    
+    /* Верхняя панель */
+    const topBar=el('div',{style:'display:flex;gap:6px;padding:8px 10px;background:#101a15;border-bottom:1px solid #223629;flex:none;flex-wrap:wrap;align-items:center'});
+    const projSel=el('select',{style:'flex:1;min-width:120px;max-width:200px'});
+    const refreshProj=()=>{projSel.replaceChildren(...Object.keys(allProjects).map(k=>new Option(k,k)));projSel.value=curProject||Object.keys(allProjects)[0]};
+    refreshProj();
+    projSel.onchange=()=>{curProject=projSel.value;curFile=null;openTabs=[];drawTree();drawEditor()};
+    topBar.append(projSel,
+      bt('＋ Новый',()=>{const n=prompt('Имя проекта');if(n){const t=prompt('Шаблон: '+Object.keys(TEMPLATES).join(', '),'Пустой HTML')||'Пустой HTML';newProject(n,t);refreshProj();curProject=n;drawTree();drawEditor()}}),
+      bt('📥 Импорт',()=>{const inp=el('input',{type:'file',accept:'.json,.html'});inp.onchange=()=>importProject(inp.files[0]).then(name=>{refreshProj();curProject=name;drawTree();drawEditor()}).catch(e=>alert(e.message));inp.click()}),
+      bt('📤 Экспорт',()=>{if(!curProject)return;const f=prompt('Формат: html / json / zip','html');if(f)exportProject(allProjects[curProject],f.toLowerCase())}),
+      bt('🗑',()=>{if(curProject&&confirm('Удалить проект?')){deleteProject(curProject);refreshProj();curProject=Object.keys(allProjects)[0]||null;drawTree();drawEditor()}})
+    );
+    
+    /* Основная область: дерево + редактор */
+    const main=el('div',{style:'display:flex;flex:1;min-height:0;overflow:hidden'});
+    
+    /* Дерево файлов */
+    const tree=el('div',{style:'width:200px;flex:none;background:#0d1210;border-right:1px solid #223629;overflow:auto;padding:8px'});
+    const drawTree=()=>{
+      tree.replaceChildren();
+      if(!curProject||!allProjects[curProject]){tree.innerHTML='<p style="opacity:.5;padding:10px">Нет проекта</p>';return}
+      const p=allProjects[curProject];
+      const head=el('div',{style:'font-weight:700;padding:6px;color:#8fd694'});head.textContent='📁 '+p.name;
+      tree.appendChild(head);
+      Object.keys(p.files).sort().forEach(f=>{
+        const d=el('div',{style:'display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px'});
+        if(f===curFile)d.style.background='#1d2f24';
+        d.onmouseover=()=>{if(f!==curFile)d.style.background='#16211c'};
+        d.onmouseout=()=>{if(f!==curFile)d.style.background=''};
+        d.innerHTML='<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+getFileType(f)+' '+esc(f)+'</span>';
+        d.onclick=()=>{curFile=f;if(!openTabs.includes(f))openTabs.push(f);drawTree();drawEditor()};
+        const del=el('span',{textContent:'✕',style:'opacity:.4;font-size:11px'});
+        del.onclick=e=>{e.stopPropagation();if(confirm('Удалить '+f+'?')){delete p.files[f];p.modified=Date.now();save('primeide_v2',allProjects);if(curFile===f){curFile=openTabs.find(x=>p.files[x])||null}drawTree();drawEditor()}};
+        d.appendChild(del);
+        tree.appendChild(d);
+      });
+      tree.append(
+        el('button',{style:'width:100%;margin-top:8px;padding:6px;border-radius:6px;background:#16211c;font-size:11px',textContent:'＋ Файл',onclick:()=>{
+          const n=prompt('Имя файла (с расширением: .html .css .js .py .txt .json .md)');
+          if(n&&!p.files[n]){p.files[n]='';p.modified=Date.now();save('primeide_v2',allProjects);curFile=n;if(!openTabs.includes(n))openTabs.push(n);drawTree();drawEditor()}
+        }}),
+        el('button',{style:'width:100%;margin-top:4px;padding:6px;border-radius:6px;background:#16211c;font-size:11px',textContent:'📋 Из буфера',onclick:async()=>{
+          const n=prompt('Имя файла');if(!n)return;
+          try{const t=await navigator.clipboard.readText();p.files[n]=t;p.modified=Date.now();save('primeide_v2',allProjects);curFile=n;if(!openTabs.includes(n))openTabs.push(n);drawTree();drawEditor()}catch(e){alert('Нет доступа к буферу')}
+        }})
+      );
     };
-    list.onchange=()=>{name=list.value;draw()};
-    code.oninput=()=>{all[name][lang]=code.value;keep()};
-    const run=()=>{
-      const html=build(all[name],{hideConsole:!showConsole});
-      preview.srcdoc=html;
-      if(!showPreview)preview.style.display='none';
+    
+    /* Редактор */
+    const editorArea=el('div',{style:'flex:1;display:flex;flex-direction:column;min-width:0'});
+    
+    /* Вкладки */
+    const tabsBar=el('div',{style:'display:flex;gap:2px;padding:4px 4px 0;background:#101a15;border-bottom:1px solid #223629;overflow-x:auto;flex:none'});
+    const drawTabs=()=>{
+      tabsBar.replaceChildren();
+      openTabs.forEach(f=>{
+        const b=el('button',{style:'padding:5px 10px;border-radius:8px 8px 0 0;background:'+(f===curFile?'#1d2f24':'#16211c')+';border:1px solid #223629;border-bottom:0;font-size:11px;display:flex;align-items:center;gap:5px;white-space:nowrap'});
+        b.innerHTML='<span>'+getFileType(f)+' '+esc(f)+'</span><b style="opacity:.5;font-size:12px">✕</b>';
+        b.onclick=e=>{if(e.target.tagName==='B'){openTabs=openTabs.filter(x=>x!==f);if(curFile===f)curFile=openTabs[openTabs.length-1]||null;drawTabs();drawEditor()}else{curFile=f;drawTabs();drawEditor()}};
+        tabsBar.appendChild(b);
+      });
     };
+    
+    /* Область редактора */
+    const editorBox=el('div',{style:'flex:1;display:flex;flex-direction:column;min-height:0;position:relative'});
+    const code=el('textarea',{spellcheck:false,wrap:'off',style:'flex:1;width:100%;border:0;background:#0a0f0d;color:#e8f3ea;padding:12px;font:13px "JetBrains Mono",monospace;resize:none;outline:none;line-height:1.5'});
+    const lineNums=el('div',{style:'position:absolute;left:0;top:0;bottom:0;width:40px;background:#070a09;color:#3f6b4d;padding:12px 4px;text-align:right;font:13px "JetBrains Mono",monospace;line-height:1.5;pointer-events:none;overflow:hidden;user-select:none'});
+    editorBox.append(lineNums,code);
+    const updateLines=()=>{const n=(code.value.match(/\n/g)||[]).length+1;lineNums.textContent=Array.from({length:n},(_,i)=>i+1).join('\n')};
+    code.oninput=()=>{if(curProject&&curFile){allProjects[curProject].files[curFile]=code.value;allProjects[curProject].modified=Date.now();save('primeide_v2',allProjects)}updateLines()};
+    code.onscroll=()=>{lineNums.scrollTop=code.scrollTop};
     code.onkeydown=e=>{
       const s=code.selectionStart,line=code.value.slice(0,s).split('\n').pop();
       let add;
-      if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();run();return}
-      if(e.key==='s'&&e.ctrlKey){e.preventDefault();install();return}
-      if(e.key==='Tab')add=lang==='py'?'    ':'  ';
-      else if(e.key==='Enter')add='\n'+line.match(/^\s*/)[0]+(lang==='py'&&line.trim().endsWith(':')?'    ':'');
-      else return;
-      e.preventDefault();code.setRangeText(add,s,code.selectionEnd,'end');code.oninput();
+      if(e.key==='Enter'&&e.ctrlKey){e.preventDefault();runProject();return}
+      if(e.key==='s'&&e.ctrlKey){e.preventDefault();installProject();return}
+      if(e.key==='Tab'){e.preventDefault();add=e.shiftKey?'':(curFile&&curFile.endsWith('.py')?'    ':'  ');if(add){code.setRangeText(add,s,code.selectionEnd,'end');code.oninput()}}
+      else if(e.key==='Enter'){add='\n'+line.match(/^\s*/)[0]+(curFile&&curFile.endsWith('.py')&&line.trim().endsWith(':')?'    ':'');code.setRangeText(add,s,code.selectionEnd,'end');code.oninput();e.preventDefault()}
     };
-    const create=()=>{
-      const v=prompt('Имя проекта','Проект '+(Object.keys(all).length+1))?.trim();
-      if(v&&!all[v]){
-        const tpl=prompt('Шаблон: Пустой / Калькулятор / График','Пустой')||'Пустой';
-        all[v]={...(TEMPLATES[tpl]||TEMPLATES['Пустой']),name:v};
-        name=v;keep();draw();
+    
+    /* Превью/консоль */
+    const preview=el('iframe',{style:'height:200px;min-height:100px;width:100%;border:0;border-top:2px solid #223629;background:#fff;flex:none'});
+    const previewBar=el('div',{style:'display:flex;gap:4px;padding:4px 8px;background:#101a15;border-top:1px solid #223629;align-items:center;flex:none'});
+    const previewLabel=el('span',{style:'font-size:11px;opacity:.6;flex:1'});
+    previewBar.append(previewLabel,
+      bt('📺 Превью',()=>{previewLabel.textContent='Превью';preview.style.display='';preview.style.height='200px'}),
+      bt('🖥 Консоль',()=>{previewLabel.textContent='Консоль';preview.style.display='';preview.style.height='200px';preview.srcdoc=buildConsole(allProjects[curProject])}),
+      bt('🙈 Скрыть',()=>{preview.style.display='none';previewLabel.textContent='Панель скрыта'}),
+      bt('⛶ Развернуть',()=>{preview.style.height=preview.style.height==='400px'?'200px':'400px'})
+    );
+    
+    /* Нижняя панель действий */
+    const actions=el('div',{style:'display:flex;gap:5px;padding:6px 10px;background:#101a15;border-top:1px solid #223629;flex:none;flex-wrap:wrap'});
+    actions.append(
+      bt('▶ Запустить (Ctrl+R)',()=>runProject()),
+      bt('🔨 Билд HTML',()=>{if(!curProject)return;const html=buildProject(allProjects[curProject]);const u=URL.createObjectURL(new Blob([html],{type:'text/html'}));el('a',{href:u,download:curProject+'.html'}).click();setTimeout(()=>URL.revokeObjectURL(u),1000);buzz(10)}),
+      bt('📌 На рабочий стол',()=>installProject()),
+      bt('📤 HTML',()=>exportProject(allProjects[curProject],'html')),
+      bt('📤 JSON',()=>exportProject(allProjects[curProject],'json'))
+    );
+    
+    editorArea.append(tabsBar,editorBox,previewBar,preview);
+    main.append(tree,editorArea);
+    ide.append(topBar,main,actions);
+    a.body.append(ide);
+    
+    const drawEditor=()=>{
+      drawTabs();
+      if(!curProject||!curFile||!allProjects[curProject]?.files[curFile]){
+        code.value='';updateLines();
+        if(curProject&&!Object.keys(allProjects[curProject].files).length){code.placeholder='Нажмите "＋ Файл" чтобы создать первый файл'}
+        else if(!curFile){code.placeholder='Выберите файл из дерева слева'}
+        else{code.placeholder='Файл не найден'}
+        return;
+      }
+      code.value=allProjects[curProject].files[curFile];
+      updateLines();
+      code.focus();
+    };
+    
+    const runProject=()=>{
+      if(!curProject||!curFile)return;
+      const p=allProjects[curProject];
+      const ext=curFile.split('.').pop().toLowerCase();
+      if(ext==='py'){
+        terminal('python '+curFile);
+      }else if(['html','htm'].includes(ext)){
+        const html=buildProject(p);
+        preview.srcdoc=html;preview.style.display='';previewLabel.textContent='Превью: '+curFile;
+      }else if(ext==='js'){
+        // Запускаем JS в контексте превью
+        const html='<html><body><pre id="out" style="background:#0a0f0d;color:#7dffc4;padding:12px;font:12px monospace;white-space:pre-wrap"></pre><script>const out=document.getElementById("out");const log=(...a)=>out.textContent+=a.join(" ")+"\\n";console.log=log;try{\\n'+p.files[curFile]+'\\n}catch(e){log("⚠ "+e.message)}</script></body></html>';
+        preview.srcdoc=html;preview.style.display='';previewLabel.textContent='JS: '+curFile;
+      }else if(ext==='json'){
+        try{const obj=JSON.parse(p.files[curFile]);preview.srcdoc='<html><body style="background:#0a0f0d;color:#e8f3ea;padding:20px;font:13px monospace"><pre>'+esc(JSON.stringify(obj,null,2))+'</pre></body></html>';preview.style.display='';previewLabel.textContent='JSON: '+curFile}catch(e){preview.srcdoc='<html><body style="background:#0a0f0d;color:#ff6b6b;padding:20px"><pre>Ошибка JSON: '+esc(e.message)+'</pre></body></html>';preview.style.display=''}
+      }else if(ext==='md'){
+        // Простой рендер markdown
+        const md=p.files[curFile].replace(/^# (.+)$/gm,'<h1>$1</h1>').replace(/^## (.+)$/gm,'<h2>$1</h2>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\*(.+?)\*/g,'<i>$1</i>').replace(/\n/g,'<br>');
+        preview.srcdoc='<html><body style="background:#0a0f0d;color:#e8f3ea;padding:20px;font:system-ui">'+md+'</body></html>';preview.style.display='';previewLabel.textContent='MD: '+curFile;
+      }else{
+        // Текстовый просмотр
+        preview.srcdoc='<html><body style="background:#0a0f0d;color:#e8f3ea;padding:20px;font:13px monospace;white-space:pre-wrap">'+esc(p.files[curFile])+'</body></html>';preview.style.display='';previewLabel.textContent=curFile;
       }
     };
-    const remove=()=>{
-      if(!confirm('Удалить проект '+name+'?'))return;
-      delete all[name];
-      if(!Object.keys(all).length)all['Проект 1']={...TEMPLATES['Пустой'],name:'Проект 1'};
-      name=Object.keys(all)[0];keep();draw();
-    };
-    const install=()=>{
-      const app={name,code:build(all[name])},i=apps.findIndex(p=>p.name===name);
-      i<0?apps.push(app):apps[i]=app;
+    
+    const installProject=()=>{
+      if(!curProject)return;
+      const p=allProjects[curProject];
+      const html=buildProject(p);
+      const app={name:p.name,code:html,modified:Date.now()};
+      const i=apps.findIndex(x=>x.name===p.name);
+      if(i<0)apps.push(app);else apps[i]=app;
       saveApps();buzz(15);
-      alert('✅ Установлено на рабочий стол: '+name);
+      alert('✅ Установлено на рабочий стол: '+p.name);
     };
-    const exportApp=()=>{
-      exportProject(all[name],name);
-      buzz(10);
+    
+    const buildConsole=(project)=>{
+      const py=project.files['main.py']||project.files['app.py']||'';
+      return '<!DOCTYPE html><html><body style="margin:0;background:#050616;color:#7dffc4;font:12px monospace;padding:12px"><pre id="out">⏳ Загрузка…</pre><script>const out=document.getElementById("out");const PYODIDE="https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";(async()=>{await new Promise((ok,no)=>{const s=document.createElement("script");s.src=PYODIDE+"pyodide.js";s.onload=ok;s.onerror=no;document.head.append(s)});const p=await loadPyodide({indexURL:PYODIDE,stdout:s=>out.textContent+="\\n"+s,stderr:s=>out.textContent+="\\n⚠ "+s});out.textContent="🐍 Python готов\\n";await p.runPythonAsync('+json(py)+');out.textContent+="\\n✅ Готово";})().catch(e=>out.textContent="❌ "+e.message);<\/script></body></html>';
     };
-    const importApp=()=>{
-      const inp=el('input',{type:'file',accept:'.html,.json'});
-      inp.onchange=async()=>{
-        const f=inp.files[0];if(!f)return;
-        const text=await f.text();
-        try{
-          if(f.name.endsWith('.json')){
-            const data=JSON.parse(text);
-            const v=prompt('Имя проекта',data.name||'Импорт')?.trim();
-            if(v){all[v]=data;name=v;keep();draw()}
-          }else{
-            const v=prompt('Имя проекта',f.name.replace(/\.html?$/i,''))?.trim();
-            if(v){all[v]={html:text,py:'',css:'',js:'',name:v};name=v;keep();draw()}
-          }
-        }catch(e){alert('Ошибка импорта: '+e.message)}
-      };
-      inp.click();
-    };
-    const toggleConsole=()=>{showConsole=!showConsole;run()};
-    const togglePreview=()=>{showPreview=!showPreview;preview.style.display=showPreview?'':'none'};
-    a.body.append(
-      row(list,bt('＋',create),bt('🗑',remove),bt('📥',importApp)),
-      tabs,
-      code,
-      splitter,
-      preview,
-      row(
-        bt('▶ Запустить (Ctrl+R)',run),
-        bt('📌 На рабочий стол (Ctrl+S)',install),
-        bt('📤 Экспорт HTML',exportApp),
-        bt(showConsole?'🙈 Скрыть консоль':'👁 Показать консоль',toggleConsole),
-        bt(showPreview?'🙈 Скрыть превью':'👁 Показать превью',togglePreview)
-      )
-    );
-    draw();
-    run();
+    
+    curProject=Object.keys(allProjects)[0]||null;
+    if(curProject){const p=allProjects[curProject];curFile=p.mainFile||Object.keys(p.files)[0]||null;if(curFile&&!openTabs.includes(curFile))openTabs.push(curFile)}
+    drawTree();drawEditor();
   };
   open();
 }
 
-/* ═══ TIMER ═══ */
-function timer(){
-  const a=win('Таймер и секундомер','⏱️'),view=el('div',{style:'flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px'});
-  const ring=el('canvas',{width:200,height:200,style:'max-width:80%'}),ctx=ring.getContext('2d');
-  const label=el('div',{style:'font:800 48px Manrope,sans-serif;letter-spacing:-.02em'});
-  const min=el('input',{type:'number',min:1,max:180,value:25,style:'width:80px;text-align:center'});
-  let start=0,end=0,id,ctx2,totalMs=0,mode='timer',laps=[];
-  const presets=[['Помодоро',25],['Короткий перерыв',5],['Длинный перерыв',15],['Фокус',50]];
-  const drawRing=progress=>{
-    ctx.clearRect(0,0,200,200);
-    ctx.beginPath();ctx.arc(100,100,90,0,Math.PI*2);ctx.strokeStyle='#223629';ctx.lineWidth=12;ctx.stroke();
-    ctx.beginPath();ctx.arc(100,100,90,-Math.PI/2,-Math.PI/2+Math.PI*2*progress);ctx.strokeStyle='#8fd694';ctx.lineWidth=12;ctx.lineCap='round';ctx.stroke();
-  };
-  const show=ms=>{
-    const s=Math.max(0,Math.round(ms/1000));
-    label.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-    const progress=mode==='timer'?Math.max(0,1-ms/totalMs):Math.min(1,(ms%60000)/60000);
-    drawRing(progress);
-  };
-  const stop=()=>clearInterval(id);
-  const beep=()=>{
-    try{
-      const ac=new AudioContext(),o=ac.createOscillator();o.connect(ac.destination);o.frequency.value=880;o.start();o.stop(ac.currentTime+.3);
-      setTimeout(()=>{const o2=ac.createOscillator();o2.connect(ac.destination);o2.frequency.value=1100;o2.start();o2.stop(ac.currentTime+.3)},350);
-    }catch(e){}
-    buzz([300,100,300]);
-  };
-  const run=(m,down)=>{
-    mode=m;stop();
-    if(down){totalMs=min.value*60000;start=Date.now();end=start+totalMs}
-    else{start=Date.now();end=0;totalMs=60000}
-    const step=()=>{
-      const ms=down?end-Date.now():Date.now()-start;
-      show(ms);
-      if(down&&Date.now()>=end){stop();beep();label.textContent='00:00';
-        if('Notification' in window&&Notification.permission==='granted')new Notification('⏱️ Таймер',{body:'Время вышло!'});
-        else alert('⏰ Время вышло!');
-      }
-    };
-    step();id=setInterval(step,100);
-  };
-  const lap=()=>{
-    if(mode!=='stopwatch')return;
-    const ms=Date.now()-start;
-    laps.unshift(ms);
-    drawLaps();
-  };
-  const drawLaps=()=>{
-    const existing=view.querySelector('.laps');
-    if(existing)existing.remove();
-    if(!laps.length)return;
-    const wrap=el('div',{className:'laps',style:'width:100%;max-height:120px;overflow:auto;font:12px monospace'});
-    laps.forEach((ms,i)=>{
-      const s=Math.round(ms/1000);
-      const d=el('div',{style:'padding:4px 8px;border-bottom:1px solid #223629;display:flex;justify-content:space-between'});
-      d.append(el('span',{textContent:'Круг '+(laps.length-i)}),el('span',{textContent:String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}));
-      wrap.appendChild(d);
-    });
-    view.appendChild(wrap);
-  };
-  view.append(ring,label);
-  const controls=row(min,bt('⏳ Таймер',()=>run('timer',true)),bt('⏱️ Секундомер',()=>run('stopwatch',false)),bt('■ Стоп',stop));
-  const lapsBtn=bt('🏁 Круг',lap);
-  const presetsRow=el('div',{className:'chips',style:'flex-wrap:wrap'});
-  presets.forEach(([t,m])=>{
-    const b=el('button',{className:'chip',textContent:t+' ('+m+')',onclick:()=>{min.value=m;run('timer',true)}});
-    presetsRow.appendChild(b);
-  });
-  a.body.append(view,presetsRow,controls,row(lapsBtn));
-  a.onclose=()=>{stop()};
-  show(0);
-  if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();
-}
-
 /* ═══ РЕГИСТРАЦИЯ В СИСТЕМЕ ═══ */
+/* Удаляем старую запись Super Code если есть */
+system=system.filter(x=>x[1]!=='Super Code');
 system.splice(system.length-1,0,
-  ['💻','Super Code',once('Super Code',superCode),'#f97316,#db2777'],
-  ['💾','Бэкап',once('Бэкап',backup),'#38bdf8,#4f46e5'],
-  ['⏱️','Таймер',once('Таймер',timer),'#a3e635,#059669']
+  ['🛠️','Super Code IDE',once('Super Code IDE',superCode),'#f97316,#db2777']
 );
 desk();
 })();
