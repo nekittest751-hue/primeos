@@ -140,6 +140,10 @@ canvas{flex:1;min-height:0;width:100%;object-fit:contain;touch-action:none;curso
 #dock #start{display:flex;align-items:center;gap:8px;padding:0 14px 0 8px}
 .slogo{width:26px;height:26px;display:grid;place-items:center;border-radius:8px;font-style:normal;font-size:14px;background:conic-gradient(from 40deg,#7c5cff,#ff5fa2,#00d0c0,#7c5cff);box-shadow:0 0 12px #7c5cffaa,inset 0 1px #ffffff66;animation:hue 9s linear infinite;transition:transform .25s cubic-bezier(.3,1.8,.5,1)}
 #dock #start:hover .slogo{transform:rotate(-10deg) scale(1.12)}
+.badge{font:600 11px 'JetBrains Mono',monospace;padding:3px 9px;border-radius:99px;border:1px solid}
+.badge.ok{color:#7dffc4;border-color:#7dffc455;background:#7dffc41a}
+.badge.off{color:#ffd54a;border-color:#ffd54a55;background:#ffd54a1a}
+.badge.no{color:#ff6b6b;border-color:#ff6b6b55;background:#ff6b6b1a}
 </style>
 </head>
 <body>
@@ -161,6 +165,42 @@ const saveApps=()=>{store('primeos',apps);desk()};
 const saveFiles=()=>store('primefs',files);
 const themes=[['#6a35ff','#ff3d8b','#00c2d1'],['#0057ff','#00e0a4','#7a2cff'],['#ff5a1f','#ffb800','#d1007a'],['#1b2a6b','#2b1055','#003f4f']];
 const wall=()=>['a','b','c'].forEach((k,i)=>document.body.style.setProperty('--'+k,themes[theme][i]));
+
+/* ── СБОРКА ── */
+const BUILD={os:'PrimeOS',ver:'1.0',build:'1005 beta',core:'HTML 5.0 + Python'};
+const glOK=t=>{try{return!!document.createElement('canvas').getContext(t)}catch(e){return false}};
+const gpuName=()=>{try{const c=document.createElement('canvas'),g=c.getContext('webgl'),d=g&&g.getExtension('WEBGL_debug_renderer_info');return d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'скрыт браузером'}catch(e){return 'недоступен'}};
+
+/* ── ВИДЕОДВИЖКИ ── */
+let veng=load('primeveng',[
+  {id:'webgl',name:'WebGL',ver:'1.0',builtin:true,locked:true,on:true},
+  {id:'webgl2',name:'WebGL 2',ver:'2.0',builtin:true,on:true},
+  {id:'three',name:'three.js',ver:'0.160+',builtin:true,on:true}
+]);
+const saveVeng=()=>store('primeveng',veng);
+const threeOn=()=>veng.some(e=>e.id==='three'&&e.on);
+const videoLine=()=>{let s='WebGL';if(glOK('webgl2'))s+=' + WebGL2';if(threeOn())s+=' + three.js';return s};
+const aboutRows=()=>[['ОС',BUILD.os],['Версия',BUILD.ver],['Сборка',BUILD.build],['Видео движок',videoLine()],['Движок ОС',BUILD.core],['ThreeBooster',cfg.booster.on&&threeOn()?'включён':'выключен']];
+function rescan(){
+  [{id:'webgl',name:'WebGL',ver:'1.0',builtin:true,locked:true,on:true},
+   {id:'webgl2',name:'WebGL 2',ver:'2.0',builtin:true,on:true},
+   {id:'three',name:'three.js',ver:'0.160+',builtin:true,on:true}]
+  .forEach(d=>{if(!veng.find(e=>e.id===d.id))veng.push(d)});
+  saveVeng();
+}
+function pickEngine(existing,cb){
+  const inp=el('input',{type:'file',accept:'.js,text/javascript'});
+  inp.onchange=async()=>{
+    const f=inp.files[0];if(!f)return;
+    const code=await f.text();
+    const name=f.name.replace(/\.[^.]+$/,'');
+    const t=existing||veng.find(e=>!e.builtin&&e.name.toLowerCase()===name.toLowerCase());
+    if(t){t.code=code;t.rev=(t.rev||0)+1;t.on=true}
+    else veng.push({id:'e'+Date.now(),name,ver:'1.0',builtin:false,on:true,code,rev:0});
+    saveVeng();cb&&cb();
+  };
+  inp.click();
+}
 
 function menu(e,items){
   e.preventDefault();e.stopPropagation();
@@ -216,47 +256,81 @@ function win(title,icon){
   return api;
 }
 
-/* ─────────── THREEBOOSTER ───────────
-   Инжектится в каждое HTML-приложение.
-   Ждёт появления window.THREE → патчит WebGLRenderer
-   (антиалиасинг off, high-performance, pixelRatio cap)
-   и показывает киберспортивный баннер вверху окна. */
+/* ── THREEBOOSTER: генератор внедряемого кода ── */
+function boosterScript(){
+  const B=cfg.booster;
+  const css='<style>@keyframes tbSlide{from{transform:translateX(-50%) translateY(-46px);opacity:0}to{transform:translateX(-50%) translateY(0);opacity:1}}@keyframes tbFade{to{opacity:0;transform:translateX(-50%) translateY(-24px)}}@keyframes tbGlow{0%,100%{box-shadow:0 0 22px #00f26055,0 12px 40px #000b}50%{box-shadow:0 0 46px #00f26099,0 12px 40px #000b}}@keyframes tbScan{from{background-position:-200% 0}to{background-position:200% 0}}@keyframes tbPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}</style>';
+  const js=`<script>
+(function(){
+var TB=${JSON.stringify(B)};
+if(window.__tbDone)return;window.__tbDone=1;
+var shown=false;
+function patch(){
+  try{
+    if(window.THREE&&window.THREE.WebGLRenderer&&!window.THREE.__tbPatched){
+      window.THREE.__tbPatched=1;
+      var Orig=window.THREE.WebGLRenderer;
+      window.THREE.WebGLRenderer=function(p){
+        p=p||{};
+        if(TB.noaa&&p.antialias===undefined)p.antialias=false;
+        if(TB.hp&&!p.powerPreference)p.powerPreference='high-performance';
+        var r=new Orig(p);
+        if(TB.pr)try{r.setPixelRatio(Math.min(window.devicePixelRatio||1,TB.pr))}catch(e){}
+        return r;
+      };
+      window.THREE.WebGLRenderer.prototype=Orig.prototype;
+    }
+  }catch(e){}
+}
+function show(){
+  if(shown)return;shown=true;
+  patch();
+  if(!TB.banner)return;
+  var n=document.createElement('div');
+  n.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:13px 28px;border-radius:14px;font:800 14px Manrope,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#eafff2;z-index:2147483647;pointer-events:none;background:linear-gradient(135deg,#032415e6,#04102ae6);border:1px solid #00f26066;backdrop-filter:blur(10px);animation:tbSlide .55s cubic-bezier(.2,1.4,.4,1) forwards,tbGlow 2s 1s ease-in-out infinite,tbFade .5s 4s forwards;';
+  n.innerHTML='<span style="font-size:20px;filter:drop-shadow(0 0 10px #00f260);animation:tbPulse 1s ease-in-out infinite">⚡</span><span style="display:flex;flex-direction:column;gap:2px"><span>THREEBOOSTER</span><span style="font-size:10px;letter-spacing:.22em;opacity:.7;font-weight:600">3D OPTIMIZED · FPS BOOST ACTIVE</span></span><span style="width:70px;height:6px;border-radius:3px;overflow:hidden;background:#ffffff22;position:relative"><span style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,#00f260,transparent);animation:tbScan 1.2s linear infinite"></span></span>';
+  (document.body||document.documentElement).appendChild(n);
+  setTimeout(function(){n.remove()},5200);
+}
+var mode=TB.detect||'auto';
+if(window.THREE){show();return}
+if(mode==='auto'||mode==='global'){
+  var iv=setInterval(function(){if(window.THREE){clearInterval(iv);show()}},150);
+  setTimeout(function(){clearInterval(iv)},60000);
+}
+if(mode==='auto'||mode==='script'){
+  var mo=new MutationObserver(function(ms){
+    for(var i=0;i<ms.length;i++){var nds=ms[i].addedNodes;
+      for(var j=0;j<nds.length;j++){var nd=nds[j];
+        if(nd.tagName==='SCRIPT'&&/three/i.test(nd.src||''))return show();
+        if(nd.querySelectorAll){var s=nd.querySelectorAll('script[src]');for(var k=0;k<s.length;k++)if(/three/i.test(s[k].src))return show();}
+      }}
+  });
+  mo.observe(document.documentElement,{childList:true,subtree:true});
+  setTimeout(function(){mo.disconnect()},60000);
+}
+if(mode==='auto'||mode==='ctx'){
+  var OrigGet=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(t){
+    if((t==='webgl'||t==='webgl2')&&!shown){show();HTMLCanvasElement.prototype.getContext=OrigGet;}
+    return OrigGet.apply(this,arguments);
+  };
+  setTimeout(function(){if(!shown)HTMLCanvasElement.prototype.getContext=OrigGet},60000);
+}
+})();
+<\/script>`;
+  return css+js;
+}
+const boosterDemo=()=>runHTML('Тест ThreeBooster','<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#0b0e1a;color:#9ff;font:14px monospace;padding:20px"><h3>Тест детекции ThreeBooster…</h3><p>Сейчас будет создан WebGL-контекст. Если сверху появилось уведомление — всё работает.</p><script>setTimeout(function(){var c=document.createElement("canvas");c.getContext("webgl");},400)<\/script></body></html>');
+
 function runHTML(name,code){
   const f=el('iframe');
   f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-pointer-lock allow-downloads');
-  const booster=`<style>
-  @keyframes tbSlide{from{transform:translateX(-50%) translateY(-46px);opacity:0}to{transform:translateX(-50%) translateY(0);opacity:1}}
-  @keyframes tbFade{to{opacity:0;transform:translateX(-50%) translateY(-24px)}}
-  @keyframes tbGlow{0%,100%{box-shadow:0 0 22px #00f26055,0 12px 40px #000b}50%{box-shadow:0 0 46px #00f26099,0 12px 40px #000b}}
-  @keyframes tbScan{from{background-position:-200% 0}to{background-position:200% 0}}
-  </style><script>
-  (function(){
-    var done=false;
-    function go(){
-      if(done)return;done=true;
-      var n=document.createElement('div');
-      n.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:13px 30px;border-radius:14px;font:800 14px Manrope,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#eafff2;z-index:2147483647;pointer-events:none;background:linear-gradient(135deg,#032415e6,#04102ae6);border:1px solid #00f26066;backdrop-filter:blur(10px);animation:tbSlide .55s cubic-bezier(.2,1.4,.4,1) forwards,tbGlow 2s 1s ease-in-out infinite,tbFade .5s 4s forwards;';
-      n.innerHTML='<span style="font-size:20px;filter:drop-shadow(0 0 10px #00f260)">⚡</span><span>THREEBOOSTER<span style="display:block;font-size:10px;letter-spacing:.22em;opacity:.7;font-weight:600">3D OPTIMIZED · FPS BOOST ACTIVE</span></span><span style="width:70px;height:6px;border-radius:3px;overflow:hidden;background:#ffffff22;position:relative"><span style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,#00f260,transparent);animation:tbScan 1.2s linear infinite"></span></span>';
-      (document.body||document.documentElement).appendChild(n);
-      setTimeout(function(){n.remove()},5200);
-      if(THREE&&THREE.WebGLRenderer){
-        var Orig=THREE.WebGLRenderer;
-        THREE.WebGLRenderer=function(p){
-          p=p||{};
-          if(p.antialias===undefined)p.antialias=false;
-          if(!p.powerPreference)p.powerPreference='high-performance';
-          var r=new Orig(p);
-          try{r.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5))}catch(e){}
-          return r;
-        };
-        THREE.WebGLRenderer.prototype=Orig.prototype;
-      }
-    }
-    var iv=setInterval(function(){if(window.THREE){clearInterval(iv);go()}},150);
-    setTimeout(function(){clearInterval(iv)},30000);
-  })();
-  <\/script>`;
-  code=code.includes('</body>')?code.replace('</body>',booster+'</body>'):code+booster;
+  let inj='';
+  veng.forEach(e=>{if(!e.builtin&&e.on&&e.code)inj+='<script>/* PrimeOS engine: '+e.name+' */\n'+e.code.replace(/<\/script/gi,'<\\/script')+'\n<\/script>'});
+  if(cfg.booster.on&&threeOn())inj+=boosterScript();
+  const i=code.toLowerCase().lastIndexOf('</body>');
+  code=i>=0?code.slice(0,i)+inj+code.slice(i):code+inj;
   f.srcdoc=code;
   win(name,'🌐').body.append(f);
 }
@@ -357,18 +431,19 @@ function terminal(autorun){
     const [c,...r]=s.trim().split(/\s+/),name=r[0];
     if(!c)return;
     if(c==='help')print('install python\npip install <пакет>\npython | python <файл.py> [< ввод1;ввод2]\npython --version | version\nneofetch\nls, cat, nano, rm <файл>\nupload, clear\n');
-    else if(c==='version'){print('PrimeOS 2.1 (web)\n');if(installed)send({cmd:'version'});else print('Python не установлен: install python\n')}
+    else if(c==='version'){print(BUILD.os+' '+BUILD.ver+' (сборка '+BUILD.build+')\n');if(installed)send({cmd:'version'});else print('Python не установлен: install python\n')}
     else if(c==='neofetch'){
       const up=Math.floor((Date.now()-born)/1000);
       print([
         '      ◆◆◆       prime@primeos',
         '    ◆◆◆◆◆◆◆     ─────────────',
-        '   ◆◆◆   ◆◆◆    ОС: PrimeOS 2.1 (web)',
+        '   ◆◆◆   ◆◆◆    ОС: '+BUILD.os+' '+BUILD.ver+' ('+BUILD.build+')',
         '  ◆◆◆     ◆◆◆   Браузер: '+(navigator.userAgent.match(/(Firefox|Edg|Chrome|Safari)\/[\d.]+/)||['неизвестен'])[0],
         '   ◆◆◆   ◆◆◆    Время работы: '+Math.floor(up/60)+' мин '+(up%60)+' с',
         '    ◆◆◆◆◆◆◆     Экран: '+innerWidth+'×'+innerHeight,
         '      ◆◆◆       Ядер CPU: '+(navigator.hardwareConcurrency||'?'),
         '                Python: '+(installed?'установлен':'не установлен'),
+        '                Видео: '+videoLine()+' · GPU: '+gpuName(),
         '                Приложений: '+apps.length+' · Файлов: '+Object.keys(files).length,
         '                Память JS: '+(performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+' МБ':'н/д'),
         '                Тема: '+['Неон','Океан','Закат','Ночь'][theme],''
@@ -405,7 +480,7 @@ function terminal(autorun){
   a.onclose=()=>wk.terminate();
   a.status=()=>busy?'Python выполняется':'';
   start();
-  print('PrimeOS Terminal 2.1 · Python 3.13. help — команды\n');
+  print('PrimeOS Terminal '+BUILD.ver+' · Python 3.13. help — команды\n');
   if(autorun)exec(autorun);
   inp.focus();
 }
@@ -504,7 +579,8 @@ function installURL(){
   url.focus();
 }
 
-const cfg={h12:false,sec:false,tz:'',clock:false,size:58,bg:'',pin:'',libs:[],...load('primecfg',{})};
+const cfg={h12:false,sec:false,tz:'',clock:false,size:58,bg:'',pin:'',libs:[],booster:{on:true,banner:true,noaa:true,hp:true,pr:1.5,detect:'auto'},...load('primecfg',{})};
+cfg.booster={on:true,banner:true,noaa:true,hp:true,pr:1.5,detect:'auto',...cfg.booster};
 const saveCfg=()=>{store('primecfg',cfg);apply();tick()};
 const addLib=l=>{if(!cfg.libs.includes(l)){cfg.libs.push(l);store('primecfg',cfg)}};
 function apply(){
@@ -523,11 +599,39 @@ function lock(){
   document.body.append(m);i.focus();
 }
 
+/* ── ОКНО НАСТРОЙКИ THREEBOOSTER ── */
+function boosterSettings(){
+  const a=win('ThreeBooster','⚡'),box=el('div',{className:'page'});
+  a.body.append(box);
+  const draw=()=>{
+    const B=cfg.booster;
+    box.replaceChildren(el('h2',{textContent:'⚡ ThreeBooster — параметры'}));
+    box.append(el('p',{textContent:'Применяется к приложениям при следующем запуске. Работает, если движок «three.js» включён в категории «Видео».',style:'opacity:.65;margin-bottom:12px'}));
+    const chk=(label,k)=>{const d=el('div',{className:'item'});d.append(el('span',{textContent:label}),el('input',{type:'checkbox',checked:B[k],onchange:e=>{B[k]=e.target.checked;saveCfg()}}));box.append(d)};
+    chk('Включить ThreeBooster','on');
+    chk('Киберспортивное уведомление (баннер)','banner');
+    chk('Отключать антиалиасинг (прирост FPS)','noaa');
+    chk('Высокий приоритет GPU (high-performance)','hp');
+    const lab=el('span',{textContent:'Лимит разрешения (pixelRatio): ×'+B.pr});
+    const pr=el('input',{type:'range',min:1,max:2,step:0.25,value:B.pr,oninput:e=>{B.pr=+e.target.value;lab.textContent='Лимит разрешения (pixelRatio): ×'+B.pr;saveCfg()}});
+    const dpr=el('div',{className:'item'});dpr.append(lab,pr);box.append(dpr);
+    const sel=el('select',{onchange:e=>{B.detect=e.target.value;saveCfg()}});
+    [['auto','Авто (все датчики)'],['ctx','По WebGL-контексту (любой сборщик)'],['script','По подключению three.js'],['global','По объекту window.THREE']].forEach(([v,t])=>sel.append(new Option(t,v)));
+    sel.value=B.detect;
+    const dd=el('div',{className:'item'});dd.append(el('span',{textContent:'Детекция three.js'}),sel);box.append(dd);
+    const row=el('div',{className:'row'});
+    row.append(bt('▶ Тест уведомления',boosterDemo),bt('Сбросить',()=>{cfg.booster={on:true,banner:true,noaa:true,hp:true,pr:1.5,detect:'auto'};saveCfg();draw()}));
+    box.append(row);
+  };
+  draw();
+}
+
 function settings(){
   const a=win('Параметры','⚙️'),box=el('div',{className:'set'}),side=el('div',{className:'side'}),page=el('div',{className:'page'});
   const b=(t,f)=>el('button',{className:'btn',textContent:t,onclick:f});
   const item=(label,...c)=>{const d=el('div',{className:'item'});d.append(el('span',{textContent:label}),...c);page.append(d);return d};
   const check=(k)=>el('input',{type:'checkbox',checked:cfg[k],onchange:e=>{cfg[k]=e.target.checked;saveCfg()}});
+  const badge=t=>el('span',{className:'badge '+(t==='works'||t==='connected'?'ok':t==='disabled'?'off':'no'),textContent:t});
   let cur=0,wk;
   const pages=[
     ['🎨','Персонализация',()=>{
@@ -551,19 +655,23 @@ function settings(){
       apps.forEach((p,i)=>item(p.name+(p.code?' (офлайн)':' (ярлык)'),b('Открыть',()=>launch(p)),b('Удалить',()=>{apps.splice(i,1);saveApps();draw()})));
       item('Добавить',b('По URL',installURL),b('Из файла',()=>$('#file').click()));
     }],
-    ['🛡️','Безопасность',()=>{
-      const pin=el('input',{type:'password',placeholder:'Новый PIN'});
-      item('PIN: '+(cfg.pin?'включён':'выключен'),pin,b('Задать',async()=>{if(pin.value){cfg.pin=await hash(pin.value);saveCfg();draw()}}),b('Убрать',()=>{cfg.pin='';saveCfg();draw()}));
-      item('Экран',b('Заблокировать',()=>cfg.pin&&lock()));
-      item('Приложения из файлов и офлайн-копии запускаются в песочнице без доступа к данным PrimeOS');
-      const wipe=b('Стереть всё',()=>{
-        if(wipe.textContent!=='Точно стереть?'){wipe.textContent='Точно стереть?';return}
-        ['primeos','primefs','primecfg','primepy','primetheme','primenotes','primeart'].forEach(k=>localStorage.removeItem(k));location.reload();
+    ['🎮','Видео',()=>{
+      item('GPU',el('span',{textContent:gpuName(),style:'font:12px JetBrains Mono,monospace;opacity:.8'}));
+      item('ThreeBooster: '+(cfg.booster.on&&threeOn()?'активен':'выключен'),b('⚡ Настроить',boosterSettings),b('▶ Тест',boosterDemo));
+      veng.forEach((e,i)=>{
+        const st=e.builtin?(e.id==='three'?(e.on?'works':'disabled'):(glOK(e.id)?'works':'недоступен')):(e.on?'connected':'disabled');
+        const d=el('div',{className:'item'});
+        d.append(el('span',{textContent:(e.locked?'🔒 ':'🎮 ')+e.name+' '+(e.ver||'')+(e.rev?' rev'+e.rev:'')}),badge(st));
+        if(!e.locked)d.append(b(e.on?'Выкл':'Вкл',()=>{e.on=!e.on;saveVeng();draw()}));
+        if(!e.builtin)d.append(b('Обновить',()=>pickEngine(e,draw)));
+        if(!e.locked)d.append(b('Удалить',()=>{if(confirm('Удалить движок '+e.name+'?')){veng.splice(i,1);saveVeng();draw()}}));
+        page.append(d);
       });
-      item('Все данные',wipe);
+      item('Новый движок',b('📂 Загрузить .js',()=>pickEngine(null,draw)),b('🔄 Пересканировать систему',()=>{rescan();draw()}));
+      page.append(el('p',{textContent:'Загруженные .js-движки внедряются в запускаемые приложения. WebGL защищён от удаления.',style:'opacity:.55;font-size:12px'}));
     }],
     ['🧪','Изолированная среда',()=>{
-      const used=['primeos','primefs','primecfg'].reduce((n,k)=>n+(localStorage.getItem(k)?.length||0),0);
+      const used=['primeos','primefs','primecfg','primeveng'].reduce((n,k)=>n+(localStorage.getItem(k)?.length||0),0);
       item('Python: '+(load('primepy',false)?'установлен':'не установлен'),load('primepy',false)?b('Удалить',()=>{store('primepy',false);cfg.libs=[];saveCfg();draw()}):b('Установить',()=>terminal('install python')));
       const w=item('Режим запуска: проверка…');
       try{const t=new Worker(URL.createObjectURL(new Blob([''])));t.terminate();w.firstChild.textContent='Режим запуска: отдельный поток (Worker)'}catch(e){w.firstChild.textContent='Режим запуска: основной поток'}
@@ -599,6 +707,22 @@ function settings(){
       };
       item('Адрес',host,b('Пинг',()=>host.value.trim()&&ping(host.value.trim())),b('Проверить все',()=>['google.com','cdn.jsdelivr.net','github.com'].forEach(ping)));
       page.append(res);
+    }],
+    ['🛡️','Безопасность',()=>{
+      const pin=el('input',{type:'password',placeholder:'Новый PIN'});
+      item('PIN: '+(cfg.pin?'включён':'выключен'),pin,b('Задать',async()=>{if(pin.value){cfg.pin=await hash(pin.value);saveCfg();draw()}}),b('Убрать',()=>{cfg.pin='';saveCfg();draw()}));
+      item('Экран',b('Заблокировать',()=>cfg.pin&&lock()));
+      item('Приложения из файлов и офлайн-копии запускаются в песочнице без доступа к данным PrimeOS');
+      const wipe=b('Стереть всё',()=>{
+        if(wipe.textContent!=='Точно стереть?'){wipe.textContent='Точно стереть?';return}
+        ['primeos','primefs','primecfg','primepy','primetheme','primenotes','primeart','primeveng'].forEach(k=>localStorage.removeItem(k));location.reload();
+      });
+      item('Все данные',wipe);
+    }],
+    ['📋','О сборке',()=>{
+      aboutRows().forEach(([k,v])=>{const d=el('div',{className:'item'});d.append(el('span',{textContent:k}),el('b',{textContent:v}));page.append(d)});
+      item('GPU',el('span',{textContent:gpuName(),style:'font:12px JetBrains Mono,monospace;opacity:.8'}));
+      item('Отчёт',b('Копировать',()=>navigator.clipboard.writeText(aboutRows().map(r=>r[0]+': '+r[1]).join('\n'))),b('🩺 Диагностика',diag));
     }]
   ];
   const draw=()=>{
@@ -821,8 +945,9 @@ function bootCheck(){
   let st='ОК';try{localStorage.setItem('primetest','1');localStorage.removeItem('primetest')}catch(e){st='недоступно'}
   let wk='ОК';try{new Worker(URL.createObjectURL(new Blob(['']))).terminate()}catch(e){wk='заблокирован'}
   bootReport.push('Хранилище: '+st,'Worker: '+wk,'Шифрование PIN: '+(crypto.subtle?'ОК':'недоступно'),'Сеть: '+(navigator.onLine?'есть':'нет'));
+  bootReport.push('Сборка: '+BUILD.os+' '+BUILD.ver+' · '+BUILD.build+' · Видео: '+videoLine());
   let saved=0;
-  ['primeos','primefs','primecfg','primenotes'].forEach(k=>{
+  ['primeos','primefs','primecfg','primenotes','primeveng'].forEach(k=>{
     const s=localStorage.getItem(k);if(s==null)return;
     try{const c=JSON.stringify(JSON.parse(s));if(c.length<s.length){localStorage.setItem(k,c);saved+=s.length-c.length}}catch(e){bootReport.push('Повреждённые данные: '+k)}
   });
