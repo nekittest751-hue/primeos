@@ -59,7 +59,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 #lock{position:fixed;inset:0;z-index:100000;display:grid;place-content:center;gap:10px;background:#090a24f2;text-align:center}
 .body{flex:1;min-height:0;display:flex;flex-direction:column}
 iframe{flex:1;width:100%;border:0;background:#fff}
-input,textarea{background:#05061699;color:inherit;border:1px solid #ffffff26;border-radius:10px;padding:8px 12px;font:13px 'JetBrains Mono',monospace;outline-color:#9d7bff}
+input,textarea,select{background:#05061699;color:inherit;border:1px solid #ffffff26;border-radius:10px;padding:8px 12px;font:13px 'JetBrains Mono',monospace;outline-color:#9d7bff}
 textarea{flex:1;resize:none;margin:0 10px 10px}
 .row{display:flex;gap:6px;padding:0 10px 10px;align-items:center}
 .row input{flex:1;min-width:0}
@@ -228,12 +228,13 @@ const themes=[['#6a35ff','#ff3d8b','#00c2d1'],['#0057ff','#00e0a4','#7a2cff'],['
 const wall=()=>['a','b','c'].forEach((k,i)=>document.body.style.setProperty('--'+k,themes[theme][i]));
 
 /* ── СБОРКА ── */
-const BUILD={os:'PrimeOS',ver:'1.0',build:'1006 beta',core:'HTML 5.0 + Python'};
+const BUILD={os:'PrimeOS',ver:'1.0',build:'1009 beta',core:'HTML 5.0 + Python'};
+const DEFAULT_REPO='nekit/primeos';
 const buildNum=s=>parseInt(String(s).match(/\d+/)?.[0]||'0')||0;
 const glOK=t=>{try{return!!document.createElement('canvas').getContext(t)}catch(e){return false}};
 const gpuName=()=>{try{const c=document.createElement('canvas'),g=c.getContext('webgl'),d=g&&g.getExtension('WEBGL_debug_renderer_info');return d?g.getParameter(d.UNMASKED_RENDERER_WEBGL):'скрыт браузером'}catch(e){return 'недоступен'}};
 
-/* ── КАТЕГОРИИ APPSTORE ── */
+/* ── КАТЕГОРИИ ── */
 const CATS=[['games','🎮','Игры'],['social','💬','Соц. сети'],['tools','🛠️','Инструменты'],['services','💼','Услуги'],['leisure','🏖️','Отдых'],['education','🎓','Образование'],['other','📦','Прочее']];
 const catOf=s=>{s=(s||'').toLowerCase();
   if(/игр|game|arcade/.test(s))return'games';
@@ -253,15 +254,62 @@ let veng=load('primeveng',[
 ]);
 const saveVeng=()=>store('primeveng',veng);
 const threeOn=()=>veng.some(e=>e.id==='three'&&e.on);
-const videoLine=()=>{let s='WebGL';if(glOK('webgl2'))s+=' + WebGL2';if(threeOn())s+=' + three.js';return s};
 
-/* ── БУФЕР ОБМЕНА ── */
+/* ── БУФЕР ── */
 let clip=load('primeclip',[]),clipPanelEl=null,clipCloseFn=null,refreshClipPanel=null;
 const clipSave=()=>store('primeclip',clip);
 const clipPush=t=>{t=String(t??'').slice(0,4000);if(!t.trim())return;clip=clip.filter(x=>x.text!==t);clip.unshift({text:t,time:Date.now()});if(clip.length>40)clip.length=40;clipSave();refreshClipPanel&&refreshClipPanel()};
 const copyText=t=>{clipPush(t);return navigator.clipboard?navigator.clipboard.writeText(t):Promise.resolve()};
 document.addEventListener('copy',()=>setTimeout(()=>{const s=String(getSelection());if(s)clipPush(s)},0));
 document.addEventListener('cut',()=>setTimeout(()=>{const s=String(getSelection());if(s)clipPush(s)},0));
+
+/* ── ВИРТУАЛЬНЫЙ ДИСК (IndexedDB) — останется для возврата AppStore ── */
+const vfs={db:null,
+  open:()=>new Promise((ok,no)=>{if(vfs.db)return ok();
+    if(!('indexedDB' in window))return no(Error('IndexedDB недоступен'));
+    const r=indexedDB.open('primeos-vfs',1);
+    r.onupgradeneeded=()=>{const d=r.result;if(!d.hasObjectStore('vfs'))d.createObjectStore('vfs');if(!d.hasObjectStore('meta'))d.createObjectStore('meta')};
+    r.onsuccess=()=>{vfs.db=r.result;ok()};
+    r.onerror=()=>no(r.error);
+  }),
+  tx:(s,m)=>vfs.db.transaction(s,m).objectStore(s),
+  get:(s,k)=>new Promise((ok,no)=>{const q=vfs.tx(s,'readonly').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}),
+  put:(s,k,v)=>new Promise((ok,no)=>{const q=vfs.tx(s,'readwrite').put(v,k);q.onsuccess=()=>ok();q.onerror=()=>no(q.error)}),
+  del:(s,k)=>new Promise((ok,no)=>{const q=vfs.tx(s,'readwrite').delete(k);q.onsuccess=()=>ok();q.onerror=()=>no(q.error)}),
+  keys:s=>new Promise((ok,no)=>{const out=[];const q=vfs.tx(s,'readonly').openKeyCursor();q.onsuccess=()=>{const c=q.result;if(c){out.push(c.key);c.continue()}else ok(out)};q.onerror=()=>no(q.error)})
+};
+const vfsKey=(d,a,p)=>d+'\u0000'+a+'\u0000'+p;
+const disksList=async()=>{await vfs.open();return vfs.keys('meta')};
+const ensureDisk=async name=>{await vfs.open();if(!await vfs.get('meta',name))await vfs.put('meta',name,{name,created:Date.now()})};
+const readAppFile=(disk,dir,path)=>vfs.get('vfs',vfsKey(disk,dir,path)).then(r=>r&&r.blob);
+const blobToData=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(b)});
+async function scanDisk(disk){
+  await vfs.open();
+  const keys=(await vfs.keys('vfs')).filter(k=>k.startsWith(disk+'\u0000'));
+  const map={};
+  for(const k of keys){
+    const parts=k.split('\u0000'),dir=parts[1],path=parts.slice(2).join('\u0000');
+    const rec=await vfs.get('vfs',k);
+    if(!rec)continue;
+    const a=map[dir]||(map[dir]={dir,files:[],size:0});
+    a.files.push({path,size:rec.size});a.size+=rec.size;
+  }
+  const list=Object.values(map);
+  for(const a of list){
+    a.html=a.files.find(f=>/^index\.html?$/i.test(f.path));
+    a.py=a.files.find(f=>!f.path.includes('/')&&/\.py$/i.test(f.path));
+    a.iconF=a.files.find(f=>/^icon\.(png|jpe?g|svg|ico)$/i.test(f.path))||a.files.find(f=>!f.path.includes('/')&&/\.(png|jpe?g|svg|ico)$/i.test(f.path));
+    a.meta={};
+    const info=a.files.find(f=>/^info\.md$/i.test(f.path));
+    if(info){try{a.meta=parseInfo(await(await readAppFile(disk,a.dir,info.path)).text())}catch(e){}}
+  }
+  return list.sort((x,y)=>(x.meta.name||x.dir).localeCompare(y.meta.name||y.dir));
+}
+async function removeDiskApp(disk,dir){
+  await vfs.open();
+  const keys=(await vfs.keys('vfs')).filter(k=>k.startsWith(disk+'\u0000'+dir+'\u0000'));
+  for(const k of keys)await vfs.del('vfs',k);
+}
 
 function menu(e,items){
   e.preventDefault();e.stopPropagation();
@@ -465,9 +513,21 @@ if(mode==='auto'||mode==='ctx'){
 }
 const boosterDemo=()=>runHTML('Тест ThreeBooster','<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#0b0e1a;color:#9ff;font:14px monospace;padding:20px"><h3>Тест детекции ThreeBooster…</h3><p>Сейчас будет создан WebGL-контекст. Если сверху появилось уведомление — всё работает.</p><script>setTimeout(function(){var c=document.createElement("canvas");c.getContext("webgl");},400)<\/script></body></html>');
 
+/* ── ПОДМЕНА ВЕРСИИ THREE.JS НА СИСТЕМНУЮ ── */
+let threeSwaps=0;
+function swapThree(code){
+  if(!cfg.threeSwap||!threeOn())return code;
+  const v=cfg.threeVer||'0.160.0';
+  code=code.replace(/three@\d+(?:\.\d+){0,2}(?:-[\w.]+)?/g,()=>{threeSwaps++;return 'three@'+v});
+  code=code.replace(/(https?:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com)\/three)(?!@)(\/)/g,(m,a,b)=>{threeSwaps++;return a+'@'+v+b});
+  return code;
+}
+const videoLine=()=>{let s='WebGL';if(glOK('webgl2'))s+=' + WebGL2';if(threeOn())s+=' + three.js@'+(cfg.threeVer||'0.160.0');return s};
+
 function runHTML(name,code){
   const f=el('iframe');
   f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-pointer-lock allow-downloads');
+  code=swapThree(code);
   let inj='';
   veng.forEach(e=>{if(!e.builtin&&e.on&&e.code)inj+='<script>/* PrimeOS engine: '+e.name+' */\n'+e.code.replace(/<\/script/gi,'<\\/script')+'\n<\/script>'});
   if(cfg.booster.on&&threeOn())inj+=boosterScript();
@@ -587,7 +647,8 @@ function terminal(autorun){
         '                Ввод: '+(COARSE?'сенсорный (планшет)':'клавиатура + мышь'),
         '                Python: '+(installed?'установлен':'не установлен'),
         '                Видео: '+videoLine()+' · GPU: '+gpuName(),
-        '                Репозиторий: '+(cfg.store.repo||'не задан'),
+        '                Подмен three.js: '+threeSwaps,
+        '                Диск: '+cfg.disk,
         '                Приложений: '+apps.length+' · Файлов: '+Object.keys(files).length,
         '                Буфер: '+clip.length+' записей',
         '                Память JS: '+(performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+' МБ':'н/д'),
@@ -638,14 +699,25 @@ function editFile(name){
   a.body.append(code,row);
 }
 
+/* редактор: Python-код запускается через терминал, HTML — через runHTML */
+const isPython=s=>!/^\s*(<(!doctype|html|head|body|div|span|script|style|link|meta)|\{)/im.test(s)&&/(^|\n)\s*(import |from |print\(|def |class )/m.test(s);
 function editApp(app){
   const a=win(app?app.name:'Новое приложение','📝');
   const name=el('input',{value:app?app.name:'Приложение'}),code=el('textarea',{spellcheck:false,value:app?app.code:'<h1>Привет!</h1>'}),top=el('div',{className:'row'}),row=el('div',{className:'row'});
   const b=(t,f)=>el('button',{className:'btn',textContent:t,onclick:f});
   top.append(name);
-  row.append(b('▶ Запустить',()=>runHTML(name.value,code.value)),b('Сохранить',()=>{
+  const pyName=()=>{const v=name.value.trim().replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-]/g,'_')||'app';return v.endsWith('.py')?v:v+'.py'};
+  const run=()=>{
+    if(isPython(code.value)){files[pyName()]=code.value;saveFiles();terminal('python '+pyName())}
+    else runHTML(name.value,code.value);
+  };
+  row.append(b('▶ Запустить',run),b('Сохранить',()=>{
     if(!app){app={};apps.push(app)}
-    app.name=name.value.trim()||'Без имени';app.code=code.value;saveApps();
+    app.name=name.value.trim()||'Без имени';
+    app.code=code.value;
+    if(isPython(code.value)){app.isPy=true;app.pyName=pyName();files[app.pyName]=code.value;saveFiles()}
+    else app.isPy=false;
+    saveApps();
   }));
   a.body.append(top,code,row);
 }
@@ -692,7 +764,7 @@ function runURL(name,url){
   f.src=url;
   win(name,'🌐').body.append(f);
 }
-const launch=p=>p.code?runHTML(p.name,p.code):runURL(p.name,p.url);
+const launch=p=>p.isPy?(files[p.pyName]=p.code,saveFiles(),terminal('python '+p.pyName)):p.code?runHTML(p.name,p.code):runURL(p.name,p.url);
 
 function installURL(){
   const a=win('Установить по URL','⬇️'),url=el('input',{placeholder:'https://сайт/app.html'}),row=el('div',{className:'row'}),info=el('div',{className:'row'});
@@ -701,18 +773,22 @@ function installURL(){
     let u=url.value.trim();
     if(!u||btn.disabled)return;
     if(!/^https?:\/\//.test(u))u='https://'+u;
+    let host;
+    try{host=new URL(u).hostname.replace('www.','')}catch(x){info.textContent='❌ Неверный URL';return}
+    const blocked=['youtube.com','youtu.be','google.com','facebook.com','instagram.com','twitter.com','x.com','tiktok.com','vk.com'];
+    if(blocked.some(x=>host.includes(x))){
+      info.textContent='⚠️ '+host+' блокирует встраивание в iframe. Откройте его в ZeroBrowser вместо установки.';
+      return;
+    }
     btn.disabled=true;info.textContent='Загрузка…';
     let app;
     try{
       const{full,...p}=await snapshot(u);
       app=p;
-      info.textContent=full?'Установлено, работает офлайн':'Установлено. Часть файлов не скачалась: офлайн может работать не полностью';
+      info.textContent=full?'✅ Установлено, работает офлайн':'⚠️ Установлено. Часть файлов не скачалась: офлайн может работать не полностью';
     }catch(e){
-      try{
-        const h=new URL(u);
-        app={name:h.hostname,url:h.href,icon:h.origin+'/favicon.ico'};
-        info.textContent='Сайт не разрешает скачивание: добавлен ярлык, нужен интернет';
-      }catch(x){info.textContent='Неверный URL';btn.disabled=false;return}
+      app={name:host,url:u,icon:'https://'+host+'/favicon.ico'};
+      info.textContent='⚠️ Сайт не разрешает скачивание: добавлен ярлык, нужен интернет';
     }
     apps.push(app);saveApps();launch(app);
     btn.disabled=false;
@@ -724,21 +800,10 @@ function installURL(){
   url.focus();
 }
 
-const cfg={h12:false,sec:false,tz:'',clock:false,size:58,bg:'',pin:'',libs:[],store:{repo:'',branch:'main',root:''},booster:{on:true,banner:true,noaa:true,hp:true,pr:1.5,detect:'auto'},...load('primecfg',{})};
+const cfg={h12:false,sec:false,tz:'',clock:false,size:58,bg:'',pin:'',libs:[],disk:'neon',threeSwap:true,threeVer:'0.160.0',store:{repo:DEFAULT_REPO,branch:'main',root:''},booster:{on:true,banner:true,noaa:true,hp:true,pr:1.5,detect:'auto'},...load('primecfg',{})};
 cfg.booster={on:true,banner:true,noaa:true,hp:true,pr:1.5,detect:'auto',...cfg.booster};
-cfg.store={repo:'',branch:'main',root:'',...cfg.store};
-/* автодетект репо: если ОС открыта с GitHub Pages — каталог живёт там же */
-const autoRepo=()=>{
-  const h=location.hostname,parts=h.split('.');
-  if(h.endsWith('.github.io')){
-    const s=location.pathname.split('/').filter(Boolean);
-    if(s.length>=2)return s[0]+'/'+s[1];
-    if(s.length===1)return parts[0]+'/'+s[0];
-    return parts[0]+'/'+h;
-  }
-  return '';
-};
-if(!cfg.store.repo){const d=autoRepo();if(d){cfg.store.repo=d;try{localStorage.setItem('primecfg',JSON.stringify(cfg))}catch(e){}}}
+cfg.store={repo:DEFAULT_REPO,branch:'main',root:'',...cfg.store};
+if(!cfg.disk)cfg.disk='neon';
 const saveCfg=()=>{store('primecfg',cfg);apply();tick()};
 const addLib=l=>{if(!cfg.libs.includes(l)){cfg.libs.push(l);store('primecfg',cfg)}};
 function apply(){
@@ -804,23 +869,13 @@ function rescan(){
   saveVeng();
 }
 
-/* ── APPSTORE: GitHub-каталог + обновления ОС ── */
-let storeCache=load('primestore',{t:0,tree:null,meta:{}});
-const raw=p=>`https://raw.githubusercontent.com/${cfg.store.repo}/${cfg.store.branch||'main'}/${String(p).replace(/^\/+/,'')}`;
-const pagesURL=()=>{const[owner,repo]=(cfg.store.repo||'/').split('/');return`https://${owner}.github.io/${repo}/`};
+/* ── GitHub: только обновления ОС и CHANGELOG (магазин временно отключён) ── */
+const raw=(repo,branch,p)=>`https://raw.githubusercontent.com/${repo}/${branch}/${String(p).replace(/^\/+/,'')}`;
 let osUpd=null;
-async function fetchTree(){
-  if(!cfg.store.repo)throw Error('репозиторий не указан');
-  const r=await fetch(`https://api.github.com/repos/${cfg.store.repo}/git/trees/${encodeURIComponent(cfg.store.branch||'main')}?recursive=1`);
-  if(!r.ok)throw Error('GitHub API '+r.status+(r.status===403||r.status===429?' — лимит запросов, подождите':' — проверьте owner/repo и ветку'));
-  const j=await r.json();
-  storeCache.tree=j.tree;storeCache.t=Date.now();
-  return j.tree;
-}
 async function checkOSUpdate(){
-  if(!cfg.store.repo)return null;
+  if(!cfg.store.repo)return osUpd=null;
   try{
-    const txt=await getText(raw('index.html'));
+    const txt=await getText(raw(cfg.store.repo,cfg.store.branch||'main','index.html'));
     const bm=txt.match(/build:\s*'([^']+)'/),vm=txt.match(/ver:\s*'([^']+)'/);
     if(!bm)return osUpd=null;
     osUpd={build:bm[1],ver:vm?vm[1]:'',newer:buildNum(bm[1])>buildNum(BUILD.build),checked:Date.now()};
@@ -831,29 +886,8 @@ function showChangelog(){
   if(!cfg.store.repo)return;
   const a=win('Что нового','📜'),out=el('div',{className:'term'});
   out.textContent='⏳ Загрузка CHANGELOG.md…';
-  getText(raw('CHANGELOG.md')).then(t=>out.textContent=t).catch(()=>out.textContent='CHANGELOG.md в корне репозитория не найден.\nСоздайте его, чтобы здесь появлялся список изменений.');
+  getText(raw(cfg.store.repo,cfg.store.branch||'main','CHANGELOG.md')).then(t=>out.textContent=t).catch(()=>out.textContent='CHANGELOG.md в корне репозитория не найден.');
   a.body.append(out);
-}
-function buildApps(tree){
-  const root=(cfg.store.root||'').replace(/\/+$/,'');
-  const map={};
-  for(const f of tree){
-    if(f.type!=='blob')continue;
-    let p=f.path;
-    if(root){if(!p.startsWith(root+'/'))continue;p=p.slice(root.length+1)}
-    const parts=p.split('/');
-    if(parts.length<2||parts[0].startsWith('.'))continue;
-    const a=map[parts[0]]||(map[parts[0]]={dir:parts[0],files:[],size:0});
-    a.files.push({path:f.path,sha:f.sha,size:f.size||0,name:parts.slice(1).join('/')});
-    a.size+=f.size||0;
-  }
-  return Object.values(map).map(a=>{
-    a.icon=a.files.find(f=>/^icon\.(png|jpe?g|svg|ico)$/i.test(f.name))||a.files.find(f=>!f.name.includes('/')&&/\.(png|jpe?g|svg|ico)$/i.test(f.name));
-    a.html=a.files.find(f=>/^index\.html?$/i.test(f.name));
-    a.py=a.files.find(f=>!f.name.includes('/')&&/\.py$/i.test(f.name));
-    a.info=a.files.find(f=>/^info\.md$/i.test(f.name));
-    return a;
-  }).filter(a=>a.html||a.py);
 }
 function parseInfo(md){
   const m={};let name='',desc=[];
@@ -869,172 +903,6 @@ function parseInfo(md){
   m.name=m.name||name||'';
   if(!m.description)m.description=desc.join(' ');
   return m;
-}
-async function pool(items,fn,limit){
-  const res=[];let i=0;
-  const workers=Array(Math.min(limit||6,items.length||1)).fill(0).map(async()=>{while(i<items.length){const k=i++;res[k]=await fn(items[k],k)}});
-  await Promise.all(workers);
-  return res;
-}
-
-function appstore(){
-  const a=win('AppStore','🏪'),top=el('div',{className:'row'}),chips=el('div',{className:'chips'}),view=el('div',{className:'page'});
-  top.style.paddingTop='10px';
-  const repoIn=el('input',{value:cfg.store.repo,placeholder:'owner/repo (ОС и каталог)'});
-  const brIn=el('input',{value:cfg.store.branch,placeholder:'main',style:'max-width:70px;flex:none'});
-  const rootIn=el('input',{value:cfg.store.root,placeholder:'папка каталога (пусто=корень)',style:'max-width:150px;flex:none'});
-  const loadBtn=bt('🔄 Загрузить',()=>{cfg.store.repo=repoIn.value.trim();cfg.store.branch=brIn.value.trim()||'main';cfg.store.root=rootIn.value.trim();saveCfg();storeCache={t:0,tree:null,meta:{}};store('primestore',storeCache);loadCatalog(true)});
-  const qIn=el('input',{placeholder:'🔍 Поиск',style:'max-width:140px;flex:none'});
-  qIn.oninput=()=>{detail=null;draw()};
-  top.append(repoIn,brIn,rootIn,loadBtn,qIn);
-  let list=[],cat='all',detail=null,busy=false;
-  const installedOf=d=>apps.find(x=>x.store&&x.store.dir===d.dir&&x.store.repo===cfg.store.repo);
-  async function loadCatalog(force){
-    busy=true;detail=null;
-    view.replaceChildren(el('p',{textContent:'⏳ Загрузка каталога с GitHub…'}));
-    chips.replaceChildren();
-    checkOSUpdate().then(()=>{if(!busy)draw()});
-    try{
-      let tree=(!force&&storeCache.tree&&Date.now()-storeCache.t<600000)?storeCache.tree:await fetchTree();
-      list=buildApps(tree);
-      await pool(list,async ap=>{
-        if(!ap.info){ap.meta={};return}
-        const c=storeCache.meta&&storeCache.meta[ap.dir];
-        if(!force&&c&&c.sha===ap.info.sha){ap.meta=c.meta;return}
-        try{
-          ap.meta=parseInfo(await getText(raw(ap.info.path)));
-          (storeCache.meta||(storeCache.meta={}))[ap.dir]={sha:ap.info.sha,meta:ap.meta};
-        }catch(e){ap.meta={}}
-      },6);
-      store('primestore',storeCache);
-      busy=false;drawChips();draw();
-    }catch(e){
-      busy=false;
-      view.replaceChildren(el('h2',{textContent:'🏪 AppStore'}),el('p',{textContent:'Ошибка: '+e.message}),el('p',{style:'opacity:.6;font-size:12px;margin-top:8px',textContent:'Укажите сверху репозиторий (owner/repo), где лежат ОС и папки-приложения, и нажмите «Загрузить». Без токена GitHub даёт 60 запросов/час на API.'}));
-    }
-  }
-  function drawChips(){
-    const counts={all:list.length,sys:0};
-    list.forEach(ap=>{const c=catOf(ap.meta&&ap.meta.category);counts[c]=(counts[c]||0)+1});
-    chips.replaceChildren(el('button',{className:'chip'+(cat==='sys'?' on':''),textContent:'⬆️ Система',onclick:()=>{cat='sys';detail=null;drawChips();draw()}}),
-      ...[['all','✨','Все']].concat(CATS).map(([id,ic,tt])=>{
-      const b=el('button',{className:'chip'+(cat===id?' on':''),textContent:ic+' '+tt+(counts[id]?' · '+counts[id]:'')});
-      b.onclick=()=>{cat=id;detail=null;drawChips();draw()};
-      return b;
-    }),el('span',{style:'margin-left:auto;opacity:.5;font-size:11px',textContent:cfg.store.repo+' @ '+cfg.store.branch+(cfg.store.root?' / '+cfg.store.root:'')}));
-  }
-  const iconEl=(ap,ci)=>{
-    if(ap.icon){const img=el('img',{className:'ci',src:raw(ap.icon.path),alt:''});img.onerror=()=>img.replaceWith(el('div',{className:'ci',textContent:ci[1]}));return img}
-    return el('div',{className:'ci',textContent:ci[1]});
-  };
-  async function install(ap,btn){
-    if(btn){btn.disabled=true;btn.textContent='⏳'}
-    try{
-      if(ap.html){
-        const snap=await snapshot(raw(ap.html.path));
-        let icon=null;
-        if(ap.icon)try{icon=await toData(raw(ap.icon.path))}catch(e){}
-        const meta=ap.meta||{};
-        const entry={name:meta.name||ap.dir,code:snap.code,icon:icon||undefined,store:{repo:cfg.store.repo,branch:cfg.store.branch,dir:ap.dir,version:meta.version||''}};
-        const ex=installedOf(ap);
-        if(ex)Object.assign(ex,entry);else apps.push(entry);
-        saveApps();
-      }else if(ap.py){
-        files[ap.py.name]=await getText(raw(ap.py.path));
-        saveFiles();
-      }
-      buzz(20);
-    }catch(e){alert('Ошибка установки: '+e.message)}
-    if(btn){btn.disabled=false}
-    draw();
-  }
-  const uninstall=ap=>{
-    const inst=installedOf(ap);
-    if(inst){apps.splice(apps.indexOf(inst),1);saveApps()}
-    if(ap.py&&files[ap.py.name]!=null){delete files[ap.py.name];saveFiles()}
-    draw();
-  };
-  const updatable=(ap,inst)=>inst&&ap.meta&&ap.meta.version&&inst.store&&inst.store.version&&inst.store.version!==ap.meta.version;
-  function card(ap,idx){
-    const meta=ap.meta||{},c=catOf(meta.category),ci=CATS.find(x=>x[0]===c),inst=installedOf(ap);
-    const d=el('div',{className:'card2'});d.style.animationDelay=idx*30+'ms';
-    d.append(iconEl(ap,ci),el('div',{className:'cb',textContent:meta.name||ap.dir}),
-      el('small',{textContent:(meta.developer||'разработчик не указан')+' · '+fmtSize(ap.size)+(meta.version?' · v'+meta.version:'')}),
-      el('span',{className:'badge ok',textContent:ci[1]+' '+ci[2]}));
-    const cr=el('div',{className:'cr'});
-    if(inst){
-      cr.append(bt('Открыть',()=>launch(inst)));
-      if(updatable(ap,inst))cr.append(bt('⟳ Обновить',()=>install(ap)));
-      cr.append(bt('ⓘ',()=>{detail=ap;draw()}));
-    }else{
-      const ib=bt(ap.html?'Установить':'Скачать .py',()=>install(ap,ib));
-      cr.append(ib,bt('ⓘ',()=>{detail=ap;draw()}));
-    }
-    d.append(cr);
-    return d;
-  }
-  function drawSys(){
-    view.replaceChildren(el('h2',{textContent:'⬆️ Система · обновления ОС'}));
-    const rows=[['Текущая сборка',BUILD.os+' '+BUILD.ver+' · '+BUILD.build],['Репозиторий',cfg.store.repo||'не задан'],['Ветка / папка',(cfg.store.branch||'main')+' / '+(cfg.store.root||'корень')],['Хост',location.hostname]];
-    if(osUpd)rows.push(['Сборка в репо',osUpd.build+(osUpd.newer?'  ⬆️ новее':'  ✓ актуально')]);
-    rows.forEach(([k,v])=>{const d=el('div',{className:'item'});d.append(el('span',{textContent:k}),el('b',{textContent:v}));view.append(d)});
-    const row=el('div',{className:'row'});row.style.paddingTop='10px';
-    row.append(bt('🔎 Проверить обновления',async e=>{e.currentTarget.textContent='⏳';await checkOSUpdate();drawSys()}),
-      bt('📜 Что нового',showChangelog));
-    if(osUpd&&osUpd.newer){
-      const[owner,repo]=cfg.store.repo.split('/');
-      if(location.hostname===owner+'.github.io')row.append(bt('⬆️ Обновить и перезагрузить',()=>location.reload()));
-      else row.append(bt('⬆️ Открыть новую версию',()=>open(pagesURL(),'_blank','noopener')),bt('⟳ Перезагрузить (после деплоя)',()=>location.reload()));
-    }
-    view.append(row);
-    view.append(el('p',{style:'opacity:.55;font-size:12px;margin-top:8px',textContent:'Номер сборки читается из index.html в корне репозитория (строка BUILD). Держите его актуальным при каждом коммите — тогда магазин сам покажет баннер обновления.'}));
-  }
-  function drawDetail(ap){
-    const meta=ap.meta||{},c=catOf(meta.category),ci=CATS.find(x=>x[0]===c),inst=installedOf(ap);
-    const st=ap.files.filter(f=>f.name.startsWith('static/')).reduce((n,f)=>n+f.size,0);
-    view.replaceChildren();
-    const head=el('div',{className:'dhead'});
-    head.append(iconEl(ap,ci),el('div',{},el('h2',{textContent:meta.name||ap.dir}),el('p',{style:'opacity:.6',textContent:(meta.developer||'')+' · '+ci[1]+' '+ci[2]})));
-    view.append(head);
-    if(meta.description)view.append(el('p',{style:'margin-bottom:12px',textContent:meta.description}));
-    [['Версия',meta.version||'—'],['Лицензия',meta.license||'—'],['Категория',ci[2]],['Движки',meta.engines||'—'],['Папка',ap.dir+'/'],['Файлов',ap.files.length],['Общий вес',fmtSize(ap.size)],['index.html',ap.html?fmtSize(ap.html.size):'— (python-приложение)'],['static/',st?fmtSize(st)+' ('+ap.files.filter(f=>f.name.startsWith('static/')).length+' файл.)':'нет'],['Иконка',ap.icon?fmtSize(ap.icon.size):'нет']].forEach(([k,v])=>{
-      const d=el('div',{className:'item'});d.append(el('span',{textContent:k}),el('b',{textContent:String(v)}));view.append(d);
-    });
-    const row=el('div',{className:'row'});row.style.paddingTop='10px';
-    row.append(bt('← Назад',()=>{detail=null;draw()}));
-    if(inst)row.append(bt('Открыть',()=>launch(inst)));
-    if(ap.py&&files[ap.py.name]!=null)row.append(bt('▶ Запустить',()=>terminal('python '+ap.py.name)));
-    row.append(bt(inst?(updatable(ap,inst)?'⟳ Обновить':'Переустановить'):'Установить',()=>install(ap)));
-    if(inst)row.append(bt('🗑 Удалить',()=>{if(confirm('Удалить '+(meta.name||ap.dir)+'?'))uninstall(ap)}));
-    view.append(row);
-  }
-  function draw(){
-    if(cat==='sys'&&!detail)return drawSys();
-    if(detail)return drawDetail(detail);
-    if(!cfg.store.repo){
-      view.replaceChildren(el('h2',{textContent:'🏪 AppStore'}),el('p',{textContent:'Укажите сверху репозиторий (owner/repo), где лежат ОС и папки-приложения, и нажмите «Загрузить».'}),el('pre',{className:'term',style:'flex:none;margin-top:12px',textContent:'Структура репозитория (ОС и магазин в одном репо):\n\nindex.html            сама PrimeOS (сборка читается отсюда)\nCHANGELOG.md          список изменений (кнопка «Что нового»)\nBirdGame/             1 папка = 1 приложение\n  index.html\n  icon.png            icon.png / .ico / .jpeg / .svg\n  info.md             метаданные\n  static/             опционально: звуки, картинки, js\nMathTrainer/          python-приложение\n  main.py\n  icon.svg\n  info.md\n\nЕсли приложения лежат в подпапке (например apps/) — укажите её в поле «папка каталога».\n\nФормат info.md:\n# Название\nОписание.\n- Версия: 1.2.0\n- Разработчик: Иван\n- Лицензия: MIT\n- Категория: игры\n- Движки: webgl, three.js'}));
-      return;
-    }
-    if(busy)return;
-    view.replaceChildren();
-    if(osUpd&&osUpd.newer){
-      const bn=el('div',{className:'item updbanner'});
-      bn.append(el('span',{textContent:'⬆️ Доступно обновление PrimeOS: сборка '+osUpd.build+' (у вас '+BUILD.build+')'}),
-        bt('📜 Что нового',showChangelog),bt('⬆️ Система',()=>{cat='sys';drawChips();drawSys()}));
-      view.append(bn);
-    }
-    const q=qIn.value.toLowerCase();
-    const fl=list.filter(ap=>{
-      const m=ap.meta||{};
-      if(cat!=='all'&&catOf(m.category)!==cat)return false;
-      const s=((m.name||'')+' '+ap.dir+' '+(m.developer||'')).toLowerCase();
-      return!q||s.includes(q);
-    });
-    view.append(el('h2',{textContent:(CATS.find(x=>x[0]===cat)||['','✨','Все приложения'])[2]+' · '+fl.length}),
-      fl.length?el('div',{className:'cards'},...fl.map(card)):el('p',{style:'opacity:.6',textContent:'В этой категории пока пусто.'}));
-  }
-  a.body.append(top,chips,view);
-  loadCatalog(false);
 }
 
 function settings(){
@@ -1063,17 +931,38 @@ function settings(){
     }],
     ['📦','Приложения',()=>{
       if(!apps.length)item('Нет установленных приложений');
-      apps.forEach((p,i)=>item(p.name+(p.code?' (офлайн)':' (ярлык)'),b('Открыть',()=>launch(p)),b('Удалить',()=>{apps.splice(i,1);saveApps();draw()})));
-      item('Добавить',b('🏪 AppStore',once('AppStore',appstore)),b('По URL',installURL),b('Из файла',()=>$('#file').click()));
-      item('Каталог: '+(cfg.store.repo||'не задан')+(cfg.store.root?' / '+cfg.store.root:''));
+      apps.forEach((p,i)=>item(p.name+(p.isPy?' (python)':p.code?' (офлайн)':' (ярлык)'),b('Открыть',()=>launch(p)),b('Удалить',()=>{apps.splice(i,1);saveApps();draw()})));
+      item('Добавить',b('По URL',installURL),b('Из файла',()=>$('#file').click()),b('📝 Написать',()=>editApp()));
+    }],
+    ['💽','Диски',()=>{
+      item('Активный диск',el('span',{textContent:cfg.disk,style:'font-weight:700'}));
+      item('AppStore',el('span',{textContent:'временно отключён · диски и файлы сохранены'}));
+      disksList().then(async ds=>{
+        for(const d of ds){
+          const list=await scanDisk(d);
+          const size=list.reduce((n,a)=>n+a.size,0);
+          item('💽 '+d,list.length+' прил. · '+fmtSize(size),b('Активировать',()=>{cfg.disk=d;saveCfg();draw()}));
+        }
+      });
+      item('Создать диск',b('＋ Новый',async()=>{const v=prompt('Имя диска','data');if(v){await ensureDisk(v.trim());draw()}}));
+      page.append(el('p',{style:'opacity:.55;font-size:12px',textContent:'Диски хранятся в IndexedDB и переживают перезагрузку ОС. Магазин приложений вернётся в следующей сборке.'}));
     }],
     ['🎮','Видео',()=>{
       item('GPU',el('span',{textContent:gpuName(),style:'font:12px JetBrains Mono,monospace;opacity:.8'}));
       item('ThreeBooster: '+(cfg.booster.on&&threeOn()?'активен':'выключен'),b('⚡ Настроить',boosterSettings),b('▶ Тест',boosterDemo));
+      const tvIn=el('input',{value:cfg.threeVer,style:'max-width:110px;flex:none'});
+      item('Системная версия three.js',tvIn,b('Применить',()=>{
+        const v=tvIn.value.trim();
+        if(/^\d+(\.\d+){0,2}(-[\w.]+)?$/.test(v)){cfg.threeVer=v;saveCfg();draw()}
+        else alert('Формат версии: 0.160.0');
+      }));
+      item('Подменять three.js в приложениях на системную',check('threeSwap'));
+      item('Подмен за сессию',el('span',{textContent:String(threeSwaps)}));
+      page.append(el('p',{style:'opacity:.55;font-size:12px;margin-bottom:10px',textContent:'Если приложение загружает свою версию three.js (cdn.jsdelivr, unpkg, esm.sh, importmap, ES-import), PrimeOS подменит её на системную отсюда. Работает для офлайн-копий, файлов и кода из редактора; не работает для ярлыков-сайтов.'}));
       veng.forEach((e,i)=>{
         const st=e.builtin?(e.id==='three'?(e.on?'works':'disabled'):(glOK(e.id)?'works':'недоступен')):(e.on?'connected':'disabled');
         const d=el('div',{className:'item'});
-        d.append(el('span',{textContent:(e.locked?'🔒 ':'🎮 ')+e.name+' '+(e.ver||'')+(e.rev?' rev'+e.rev:'')}),badge(st));
+        d.append(el('span',{textContent:(e.locked?'🔒 ':'🎮 ')+e.name+' '+(e.id==='three'?(cfg.threeVer||e.ver):e.ver||'')+(e.rev?' rev'+e.rev:'')}),badge(st));
         if(!e.locked)d.append(b(e.on?'Выкл':'Вкл',()=>{e.on=!e.on;saveVeng();draw()}));
         if(!e.builtin)d.append(b('Обновить',()=>pickEngine(e,draw)));
         if(!e.locked)d.append(b('Удалить',()=>{if(confirm('Удалить движок '+e.name+'?')){veng.splice(i,1);saveVeng();draw()}}));
@@ -1083,12 +972,12 @@ function settings(){
       page.append(el('p',{textContent:'Загруженные .js-движки внедряются в запускаемые приложения. WebGL защищён от удаления.',style:'opacity:.55;font-size:12px'}));
     }],
     ['🧪','Изолированная среда',()=>{
-      const used=['primeos','primefs','primecfg','primeveng','primeclip','primestore'].reduce((n,k)=>n+(localStorage.getItem(k)?.length||0),0);
+      const used=['primeos','primefs','primecfg','primeveng','primeclip'].reduce((n,k)=>n+(localStorage.getItem(k)?.length||0),0);
       item('Python: '+(load('primepy',false)?'установлен':'не установлен'),load('primepy',false)?b('Удалить',()=>{store('primepy',false);cfg.libs=[];saveCfg();draw()}):b('Установить',()=>terminal('install python')));
       const w=item('Режим запуска: проверка…');
       try{const t=new Worker(URL.createObjectURL(new Blob([''])));t.terminate();w.firstChild.textContent='Режим запуска: отдельный поток (Worker)'}catch(e){w.firstChild.textContent='Режим запуска: основной поток'}
       item('Файлов в среде: '+Object.keys(files).length,b('Терминал',()=>terminal('ls')));
-      item('Занято: '+(used/1024).toFixed(1)+' КБ');
+      item('Занято localStorage: '+(used/1024).toFixed(1)+' КБ');
     }],
     ['📚','Библиотеки',()=>{
       const name=el('input',{placeholder:'numpy'}),info=el('p');
@@ -1124,18 +1013,20 @@ function settings(){
       const pin=el('input',{type:'password',placeholder:'Новый PIN'});
       item('PIN: '+(cfg.pin?'включён':'выключен'),pin,b('Задать',async()=>{if(pin.value){cfg.pin=await hash(pin.value);saveCfg();draw()}}),b('Убрать',()=>{cfg.pin='';saveCfg();draw()}));
       item('Экран',b('Заблокировать',()=>cfg.pin&&lock()));
-      item('Приложения из файлов, AppStore и офлайн-копии запускаются в песочнице без доступа к данным PrimeOS');
+      item('Приложения из файлов, диска и офлайн-копии запускаются в песочнице без доступа к данным PrimeOS');
       const wipe=b('Стереть всё',()=>{
         if(wipe.textContent!=='Точно стереть?'){wipe.textContent='Точно стереть?';return}
-        ['primeos','primefs','primecfg','primepy','primetheme','primenotes','primeart','primeveng','primeclip','primestore'].forEach(k=>localStorage.removeItem(k));location.reload();
+        ['primeos','primefs','primecfg','primepy','primetheme','primenotes','primeart','primeveng','primeclip','primestore'].forEach(k=>localStorage.removeItem(k));
+        try{indexedDB.deleteDatabase('primeos-vfs')}catch(e){}
+        location.reload();
       });
-      item('Все данные',wipe);
+      item('Все данные (включая диски)',wipe);
     }],
     ['📋','О сборке',()=>{
-      [['ОС',BUILD.os],['Версия',BUILD.ver],['Сборка',BUILD.build],['Видео движок',videoLine()],['Движок ОС',BUILD.core],['Управление',COARSE?'сенсорное (планшет)':'клавиатура + мышь'],['Репозиторий',cfg.store.repo||'не задан'],['Обновление',osUpd?(osUpd.newer?'доступна сборка '+osUpd.build:'актуальна'):'не проверено'],['ThreeBooster',cfg.booster.on&&threeOn()?'включён':'выключен']].forEach(([k,v])=>{const d=el('div',{className:'item'});d.append(el('span',{textContent:k}),el('b',{textContent:v}));page.append(d)});
+      [['ОС',BUILD.os],['Версия',BUILD.ver],['Сборка',BUILD.build],['Видео движок',videoLine()],['Движок ОС',BUILD.core],['Управление',COARSE?'сенсорное (планшет)':'клавиатура + мышь'],['Магазин','временно отключён · диск '+cfg.disk],['Репозиторий обновлений',cfg.store.repo||'не задан'],['ThreeBooster',cfg.booster.on&&threeOn()?'включён':'выключен']].forEach(([k,v])=>{const d=el('div',{className:'item'});d.append(el('span',{textContent:k}),el('b',{textContent:v}));page.append(d)});
       item('GPU',el('span',{textContent:gpuName(),style:'font:12px JetBrains Mono,monospace;opacity:.8'}));
-      item('Обновления',b('🔎 Проверить',async e=>{e.currentTarget.textContent='⏳';await checkOSUpdate();draw()}),b('📜 Что нового',showChangelog),b('🏪 AppStore',once('AppStore',appstore)));
-      item('Отчёт',b('Копировать',()=>copyText([['ОС',BUILD.os],['Версия',BUILD.ver],['Сборка',BUILD.build],['Видео движок',videoLine()],['Движок ОС',BUILD.core],['Репозиторий',cfg.store.repo||'-']].map(r=>r[0]+': '+r[1]).join('\n'))),b('🩺 Диагностика',diag));
+      item('Обновления ОС',b('🔎 Проверить',async e=>{e.currentTarget.textContent='⏳';const u=await checkOSUpdate();e.currentTarget.textContent='🔎 Проверить';if(u&&u.newer)alert('Доступна сборка '+u.build+' в репо '+cfg.store.repo);else alert(u?'Сборка актуальна ('+u.build+')':'Репозиторий недоступен')}),b('📜 CHANGELOG',showChangelog));
+      item('Отчёт',b('Копировать',()=>copyText([['ОС',BUILD.os],['Версия',BUILD.ver],['Сборка',BUILD.build],['Видео движок',videoLine()],['Движок ОС',BUILD.core],['Диск',cfg.disk]].map(r=>r[0]+': '+r[1]).join('\n'))),b('🩺 Диагностика',diag));
     }]
   ];
   const draw=()=>{
@@ -1219,13 +1110,15 @@ function calc(){
 const once=(t,f)=>()=>{const x=[...$('#tabs').children].find(c=>c.dataset.t===t);x?(x.classList.contains('on')||x.onclick()):f()};
 function addApp(){
   const a=win('Добавить приложение','➕'),box=el('div',{className:'page'});
-  [['🏪 Из AppStore',once('AppStore',appstore)],['⬇️ По ссылке (URL)',installURL],['📂 Из файла (.html, .py)',()=>$('#file').click()],['📝 Написать самому',()=>editApp()]].forEach(([t,f])=>{
+  [['⬇️ По ссылке (URL)',installURL],['📂 Из файла (.html, .py)',()=>$('#file').click()],['📝 Написать самому',()=>editApp()]].forEach(([t,f])=>{
     box.append(el('button',{className:'item',textContent:t,style:'width:100%;padding:16px',onclick:f}));
   });
   a.body.append(box);
 }
+/* AppStore временно отключён: чтобы вернуть, добавьте строку
+   ['🏪','AppStore',once('AppStore',appstore),'#0ea5e9,#7c3aed'],
+   в массив system и пункты меню в addApp / контекстные меню стола. */
 const system=[
-  ['🏪','AppStore',once('AppStore',appstore),'#0ea5e9,#7c3aed'],
   ['🧭','ZeroBrowser',once('ZeroBrowser',browser),'#2f7bff,#00d0c0'],
   ['🖥️','Терминал',once('Терминал',()=>terminal()),'#23254d,#5b4bd6'],
   ['🗒️','Заметки',once('Заметки',notes),'#ffd54a,#ff9f1c'],
@@ -1253,19 +1146,20 @@ function icon(i,t,f,g,opts,img){
 function desk(){
   $('#desk').replaceChildren(
     ...system.map(s=>icon(...s,[])),
-    ...apps.map((p,i)=>icon('🌐',p.name,()=>launch(p),'#8b5cf6,#22d3ee',[
-      ...(p.code?[['Изменить',()=>editApp(p)]]:[]),
+    ...apps.map((p,i)=>icon(p.isPy?'🐍':'🌐',p.name,()=>launch(p),'#8b5cf6,#22d3ee',[
+      ...(p.code&&!p.isPy?[['Изменить',()=>editApp(p)]]:[]),
+      ...(p.isPy?[['Редактировать',()=>editApp(p)]]:[]),
       ['Переименовать',()=>{const v=window.prompt('Имя',p.name);if(v){p.name=v;saveApps()}}],
       ['Дублировать',()=>{apps.push({...p,name:p.name+' копия'});saveApps()}],
-      ...(p.code?[['Скачать',()=>{const u=URL.createObjectURL(new Blob([p.code],{type:'text/html'}));el('a',{href:u,download:p.name+'.html'}).click();URL.revokeObjectURL(u)}]]:[]),
+      ...(p.code?[['Скачать',()=>{const u=URL.createObjectURL(new Blob([p.code],{type:p.isPy?'text/plain':'text/html'}));el('a',{href:u,download:p.name+(p.isPy?'.py':'.html')}).click();URL.revokeObjectURL(u)}]]:[]),
       ['Удалить',()=>{if(confirm('Удалить '+p.name+'?')){apps.splice(i,1);saveApps()}}]
     ],p.icon))
   );
   [...$('#desk').children].forEach((c,i)=>c.style.animationDelay=i*45+'ms');
 }
 $('#dock').oncontextmenu=e=>menu(e,[['Диспетчер задач',once('Диспетчер задач',taskman)]]);
-$('#desk').oncontextmenu=e=>menu(e,[['Добавить приложение',addApp],['🏪 AppStore',once('AppStore',appstore)],['Новый Python-файл',()=>{const v=window.prompt('Имя файла','script.py');if(v)editFile(v)}],['Параметры',settings],['Сменить обои',()=>{cfg.bg='';nextTheme();saveCfg()}],['Обновить',desk]]);
-longPress($('#desk'),()=>[['Добавить приложение',addApp],['🏪 AppStore',once('AppStore',appstore)],['Новый Python-файл',()=>{const v=window.prompt('Имя файла','script.py');if(v)editFile(v)}],['Параметры',settings],['Сменить обои',()=>{cfg.bg='';nextTheme();saveCfg()}],['Обновить',desk]]);
+$('#desk').oncontextmenu=e=>menu(e,[['Добавить приложение',addApp],['Новый Python-файл',()=>{const v=window.prompt('Имя файла','script.py');if(v)editFile(v)}],['Параметры',settings],['Сменить обои',()=>{cfg.bg='';nextTheme();saveCfg()}],['Обновить',desk]]);
+longPress($('#desk'),()=>[['Добавить приложение',addApp],['Новый Python-файл',()=>{const v=window.prompt('Имя файла','script.py');if(v)editFile(v)}],['Параметры',settings],['Сменить обои',()=>{cfg.bg='';nextTheme();saveCfg()}],['Обновить',desk]]);
 function startMenu(){
   if($('#startmenu'))return $('#startmenu').remove();
   buzz(6);
@@ -1276,7 +1170,7 @@ function startMenu(){
   let taps=0,timer;
   head.onclick=()=>{clearTimeout(timer);timer=setTimeout(()=>taps=0,1500);if(++taps===5){m.remove();diag()}};
   const draw=()=>{
-    grid.replaceChildren(...[...system,...apps.map(p=>['🌐',p.name,()=>launch(p),'#8b5cf6,#22d3ee',p.icon])]
+    grid.replaceChildren(...[...system,...apps.map(p=>[p.isPy?'🐍':'🌐',p.name,()=>launch(p),'#8b5cf6,#22d3ee',p.icon])]
       .filter(x=>x[1].toLowerCase().includes(q.value.toLowerCase()))
       .map(([i,t,f,g,img])=>icon(i,t,()=>{m.remove();f()},g,[],img)));
     label.textContent=q.value?'Результаты поиска':'Все приложения';
@@ -1438,18 +1332,19 @@ function bootCheck(){
   const t=performance.now();
   let st='ОК';try{localStorage.setItem('primetest','1');localStorage.removeItem('primetest')}catch(e){st='недоступно'}
   let wk='ОК';try{new Worker(URL.createObjectURL(new Blob(['']))).terminate()}catch(e){wk='заблокирован'}
-  bootReport.push('Хранилище: '+st,'Worker: '+wk,'Шифрование PIN: '+(crypto.subtle?'ОК':'недоступно'),'Сеть: '+(navigator.onLine?'есть':'нет'));
+  let idb='ОК';
+  vfs.open().then(()=>ensureDisk(cfg.disk)).catch(e=>{idb='недоступен: '+e.message;bootReport.push('Диск: '+idb)});
+  bootReport.push('Хранилище: '+st,'Worker: '+wk,'IndexedDB (диски): '+idb,'Шифрование PIN: '+(crypto.subtle?'ОК':'недоступно'),'Сеть: '+(navigator.onLine?'есть':'нет'));
   bootReport.push('Сборка: '+BUILD.os+' '+BUILD.ver+' · '+BUILD.build+' · Видео: '+videoLine());
-  bootReport.push('Репозиторий: '+(cfg.store.repo||'не задан (автодетект: '+(autoRepo()||'нет')+')'));
+  bootReport.push('Диск по умолчанию: '+cfg.disk+' · AppStore: временно отключён');
   bootReport.push('Ввод: '+(COARSE?'сенсорный (планшет)':'клавиатура + мышь')+' · Вибро: '+(navigator.vibrate?'есть':'нет'));
   let saved=0;
-  ['primeos','primefs','primecfg','primenotes','primeveng','primeclip','primestore'].forEach(k=>{
+  ['primeos','primefs','primecfg','primenotes','primeveng','primeclip'].forEach(k=>{
     const s=localStorage.getItem(k);if(s==null)return;
     try{const c=JSON.stringify(JSON.parse(s));if(c.length<s.length){localStorage.setItem(k,c);saved+=s.length-c.length}}catch(e){bootReport.push('Повреждённые данные: '+k)}
   });
   if(logs.length>200)logs.splice(0,logs.length-200);
   if(load('primepy',false))document.head.append(el('link',{rel:'preconnect',href:'https://cdn.jsdelivr.net',crossOrigin:''}));
-  document.head.append(el('link',{rel:'preconnect',href:'https://api.github.com',crossOrigin:''}),el('link',{rel:'preconnect',href:'https://raw.githubusercontent.com',crossOrigin:''}));
   if((navigator.hardwareConcurrency||4)<=2)document.documentElement.classList.add('lite');
   bootReport.push('Оптимизация: сжато '+(saved/1024).toFixed(1)+' КБ'+(document.documentElement.classList.contains('lite')?', включён лёгкий режим':''));
   bootReport.push('Проверка заняла: '+Math.round(performance.now()-t)+' мс');
@@ -1458,11 +1353,12 @@ document.addEventListener('visibilitychange',()=>$('#wall').classList.toggle('id
 
 function diag(){
   const a=win('Диагностика','🩺'),out=el('div',{className:'term'}),row=el('div',{className:'row'});
-  const run=()=>{
-    let st='ОК',w='ОК';
+  const run=async()=>{
+    let st='ОК',w='ОК',idb='ОК',disks='-';
     try{localStorage.setItem('primetest','1');localStorage.removeItem('primetest')}catch(e){st='недоступно'}
     try{new Worker(URL.createObjectURL(new Blob(['']))).terminate()}catch(e){w='заблокирован'}
-    out.textContent=['Хранилище: '+st,'Worker: '+w,'Шифрование PIN: '+(crypto.subtle?'ОК':'недоступно'),'Сеть: '+(navigator.onLine?'есть':'нет'),'Python: '+(load('primepy',false)?'установлен':'не установлен'),'AppStore: '+(cfg.store.repo||'не задан')+(cfg.store.root?' / '+cfg.store.root:''),'Обновление ОС: '+(osUpd?(osUpd.newer?'доступна сборка '+osUpd.build:'актуальна ('+osUpd.build+')'):'не проверено'),'Экран: '+innerWidth+'×'+innerHeight,'Ядер: '+(navigator.hardwareConcurrency||'?'),'Ввод: '+(COARSE?'сенсор':'клавиатура/мышь'),'Время работы: '+Math.floor((Date.now()-born)/1000)+' с','Браузер: '+navigator.userAgent,'','Скрытая проверка при запуске:',...bootReport,'','Ошибки ('+logs.length+'):',...logs].join('\n');
+    try{disks=(await disksList()).join(', ')}catch(e){idb='недоступен: '+e.message}
+    out.textContent=['Хранилище: '+st,'Worker: '+w,'IndexedDB: '+idb,'Диски: '+disks,'Шифрование PIN: '+(crypto.subtle?'ОК':'недоступно'),'Сеть: '+(navigator.onLine?'есть':'нет'),'Python: '+(load('primepy',false)?'установлен':'не установлен'),'Системная three.js: '+cfg.threeVer+' (подмена '+(cfg.threeSwap?'вкл':'выкл')+', за сессию: '+threeSwaps+')','Экран: '+innerWidth+'×'+innerHeight,'Ядер: '+(navigator.hardwareConcurrency||'?'),'Ввод: '+(COARSE?'сенсор':'клавиатура/мышь'),'Время работы: '+Math.floor((Date.now()-born)/1000)+' с','Браузер: '+navigator.userAgent,'','Скрытая проверка при запуске:',...bootReport,'','Ошибки ('+logs.length+'):',...logs].join('\n');
   };
   const b=(t,f)=>el('button',{className:'btn',textContent:t,onclick:f});
   row.style.paddingTop='10px';
