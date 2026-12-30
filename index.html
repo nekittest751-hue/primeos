@@ -216,50 +216,47 @@ function win(title,icon){
   return api;
 }
 
+/* ─────────── THREEBOOSTER ───────────
+   Инжектится в каждое HTML-приложение.
+   Ждёт появления window.THREE → патчит WebGLRenderer
+   (антиалиасинг off, high-performance, pixelRatio cap)
+   и показывает киберспортивный баннер вверху окна. */
 function runHTML(name,code){
   const f=el('iframe');
-  f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-pointer-lock allow-downloads allow-same-origin');
-  
+  f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-pointer-lock allow-downloads');
   const booster=`<style>
-    @keyframes esportsSlide{from{transform:translateX(-50%) translateY(-40px);opacity:0}to{transform:translateX(-50%) translateY(0);opacity:1}}
-    @keyframes esportsFade{to{opacity:0;transform:translateX(-50%) translateY(-20px)}}
-  </style>
-  <script>
+  @keyframes tbSlide{from{transform:translateX(-50%) translateY(-46px);opacity:0}to{transform:translateX(-50%) translateY(0);opacity:1}}
+  @keyframes tbFade{to{opacity:0;transform:translateX(-50%) translateY(-24px)}}
+  @keyframes tbGlow{0%,100%{box-shadow:0 0 22px #00f26055,0 12px 40px #000b}50%{box-shadow:0 0 46px #00f26099,0 12px 40px #000b}}
+  @keyframes tbScan{from{background-position:-200% 0}to{background-position:200% 0}}
+  </style><script>
   (function(){
-    let notified=false;
-    const check=()=>{
-      if(window.THREE&&!notified){
-        notified=true;
-        const n=document.createElement('div');
-        n.style.cssText='position:fixed;top:24px;left:50%;transform:translateX(-50%) translateY(-40px);background:linear-gradient(135deg,rgba(0,242,96,0.15) 0%,rgba(5,117,230,0.15) 100%);color:#fff;padding:14px 32px;border-radius:12px;font:800 15px "Manrope",sans-serif;letter-spacing:0.05em;text-transform:uppercase;box-shadow:0 0 30px rgba(0,242,96,0.3),0 10px 40px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,255,255,0.2);z-index:999999;animation:esportsSlide 0.6s cubic-bezier(0.2,1.2,0.4,1) forwards,esportsFade 0.5s 3.5s forwards;pointer-events:none;display:flex;align-items:center;gap:12px;backdrop-filter:blur(12px);border:1px solid rgba(0,242,96,0.4);';
-        n.innerHTML='<span style="font-size:20px;filter:drop-shadow(0 0 8px #00f260);">⚡</span><span>ThreeBooster: Оптимизация 3D-графики активирована</span>';
-        document.body.appendChild(n);
-        setTimeout(()=>n.remove(),4500);
-        
-        if(THREE.WebGLRenderer){
-          const Orig=THREE.WebGLRenderer;
-          THREE.WebGLRenderer=function(p={}){
-            if(p.antialias===undefined)p.antialias=false;
-            p.powerPreference='high-performance';
-            const r=new Orig(p);
-            r.setPixelRatio(Math.min(window.devicePixelRatio,1.5));
-            return r;
-          };
-          THREE.WebGLRenderer.prototype=Orig.prototype;
-        }
+    var done=false;
+    function go(){
+      if(done)return;done=true;
+      var n=document.createElement('div');
+      n.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:13px 30px;border-radius:14px;font:800 14px Manrope,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#eafff2;z-index:2147483647;pointer-events:none;background:linear-gradient(135deg,#032415e6,#04102ae6);border:1px solid #00f26066;backdrop-filter:blur(10px);animation:tbSlide .55s cubic-bezier(.2,1.4,.4,1) forwards,tbGlow 2s 1s ease-in-out infinite,tbFade .5s 4s forwards;';
+      n.innerHTML='<span style="font-size:20px;filter:drop-shadow(0 0 10px #00f260)">⚡</span><span>THREEBOOSTER<span style="display:block;font-size:10px;letter-spacing:.22em;opacity:.7;font-weight:600">3D OPTIMIZED · FPS BOOST ACTIVE</span></span><span style="width:70px;height:6px;border-radius:3px;overflow:hidden;background:#ffffff22;position:relative"><span style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,#00f260,transparent);animation:tbScan 1.2s linear infinite"></span></span>';
+      (document.body||document.documentElement).appendChild(n);
+      setTimeout(function(){n.remove()},5200);
+      if(THREE&&THREE.WebGLRenderer){
+        var Orig=THREE.WebGLRenderer;
+        THREE.WebGLRenderer=function(p){
+          p=p||{};
+          if(p.antialias===undefined)p.antialias=false;
+          if(!p.powerPreference)p.powerPreference='high-performance';
+          var r=new Orig(p);
+          try{r.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5))}catch(e){}
+          return r;
+        };
+        THREE.WebGLRenderer.prototype=Orig.prototype;
       }
-    };
-    const iv=setInterval(check,200);
-    setTimeout(()=>clearInterval(iv),15000);
+    }
+    var iv=setInterval(function(){if(window.THREE){clearInterval(iv);go()}},150);
+    setTimeout(function(){clearInterval(iv)},30000);
   })();
   <\/script>`;
-  
-  if(code.includes('</body>')){
-    code=code.replace('</body>',booster+'</body>');
-  }else{
-    code+=booster;
-  }
-  
+  code=code.includes('</body>')?code.replace('</body>',booster+'</body>'):code+booster;
   f.srcdoc=code;
   win(name,'🌐').body.append(f);
 }
@@ -334,7 +331,7 @@ function terminal(autorun){
   let wk,pending=null,busy=false,repl=false,installed=load('primepy',false),hist=[],h=0;
   const print=s=>{log.append(s);t.scrollTop=t.scrollHeight};
   const ui=()=>{line.style.display=busy?'none':'';wait.style.display=busy?'':'none';(busy?t:inp).focus()};
-  const prompt=()=>ps.textContent=repl?'>>> ':'prime$ '};
+  const prompt=()=>ps.textContent=repl?'>>> ':'prime$ ';
   const start=()=>{
     wk=makeWorker();
     wk.onmessage=({data})=>{
